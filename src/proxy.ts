@@ -25,7 +25,9 @@ export async function proxy(request: NextRequest) {
     url.pathname = '/auth/reset';
     return NextResponse.redirect(url);
   }
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims：可在本機驗證 JWT（非對稱金鑰），必要時才更新 session
+  const { data: claims } = await supabase.auth.getClaims();
+  const user = claims?.claims?.sub;
   if (!user && !pathname.startsWith('/login') && !pathname.startsWith('/auth/')) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';

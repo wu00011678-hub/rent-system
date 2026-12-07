@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import { sendReset, signIn } from './actions';
 import { RecoveryRedirect } from './RecoveryRedirect';
 import { supabaseKeyProblem } from '@/lib/env-check';
@@ -25,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <span className="text-sm text-slate-600">管理員 Email</span>
             <input name="email" type="email" required autoComplete="email" className={input} />
           </label>
-          <button className="rounded-xl bg-brand-500 p-4 text-lg font-bold text-white">寄送重設密碼信</button>
+          <SubmitButton className="rounded-xl bg-brand-500 p-4 text-lg font-bold text-white">寄送重設密碼信</SubmitButton>
           <a href="/login" className="text-center text-sm text-navy-700 underline">回登入</a>
         </form>
       ) : (
@@ -38,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <span className="text-sm text-slate-600">密碼</span>
             <input name="password" type="password" required autoComplete="current-password" className={input} />
           </label>
-          <button className="rounded-xl bg-brand-500 p-4 text-lg font-bold text-white active:bg-brand-600">登入</button>
+          <SubmitButton className="rounded-xl bg-brand-500 p-4 text-lg font-bold text-white active:bg-brand-600">登入</SubmitButton>
           <a href="/login?forgot=1" className="text-center text-sm text-navy-700 underline">忘記密碼？</a>
         </form>
       )}

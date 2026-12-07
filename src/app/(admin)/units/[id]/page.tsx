@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
@@ -53,22 +54,22 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
                   <input name="name" defaultValue={t.name} required className={input} /></label>
                 <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" defaultChecked={t.has_subsidy} className="size-5" />租屋補助</label>
                 <label className="flex items-center gap-2 py-3"><input type="checkbox" name="is_manager_resident" defaultChecked={t.is_manager_resident} className="size-5" />管理員住戶</label>
-                <button className={btn}>儲存</button>
+                <SubmitButton className={btn}>儲存</SubmitButton>
               </form>
               <form action={setPhoneLast4} className="flex items-end gap-3">
                 <input type="hidden" name="tenant_id" value={t.id} />
                 <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
                   <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
-                <button className={btn}>儲存</button>
+                <SubmitButton className={btn}>儲存</SubmitButton>
               </form>
               <div className="flex flex-wrap gap-2">
                 {!t.is_primary_contact && (
                   <form action={setPrimaryContact}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
-                    <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">設為主要聯絡人</button></form>
+                    <SubmitButton className="rounded-lg border border-slate-300 px-3 py-2 text-sm">設為主要聯絡人</SubmitButton></form>
                 )}
                 {t.line_user_id && (
                   <form action={unbindLine}><input type="hidden" name="tenant_id" value={t.id} />
-                    <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">解除 LINE 綁定</button></form>
+                    <SubmitButton className="rounded-lg border border-slate-300 px-3 py-2 text-sm">解除 LINE 綁定</SubmitButton></form>
                 )}
               </div>
               <details className="rounded-lg bg-red-50 p-3">
@@ -78,7 +79,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
                   <label className="flex items-center gap-2"><input type="checkbox" name="clear_now" defaultChecked className="size-5" />立即清除手機後四碼並解除 LINE 綁定（取消勾選＝稍後處理，會列入總覽待辦）</label>
                   {active.length === 1 && <p className="text-sm text-red-700">這是房間最後一位租客：目前合約會標為結束，房間改為空房。</p>}
                   <label className="flex items-center gap-2"><input type="checkbox" required className="size-5" />我確認 {t.name} 要退租</label>
-                  <button className="rounded-xl bg-red-600 px-4 py-3 font-bold text-white">確認退租</button>
+                  <SubmitButton className="rounded-xl bg-red-600 px-4 py-3 font-bold text-white">確認退租</SubmitButton>
                 </form>
               </details>
             </div>
@@ -100,7 +101,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
               <input name="phone_last4" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
             <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" className="size-5" />租屋補助</label>
             {active.length > 0 && <label className="flex items-center gap-2 py-3"><input type="checkbox" name="confirm_cotenant" required className="size-5" />確認是和 {active[0]!.name} 同住的共同承租人</label>}
-            <button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</button>
+            <SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</SubmitButton>
           </form>
         </section>
       ) : (
@@ -119,7 +120,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={current.rent} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={current.deposit ?? ''} className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">備註</span><input name="note" defaultValue={current.note ?? ''} className={input} /></label>
-            <div className="md:col-span-3"><button className={btn}>儲存更正</button></div>
+            <div className="md:col-span-3"><SubmitButton className={btn}>儲存更正</SubmitButton></div>
           </form>
         ) : <p className="mb-4 text-slate-500">目前沒有有效合約。</p>}
         <details className="rounded-lg bg-navy-50 p-3" open={!current}>
@@ -132,7 +133,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={unit.base_rent || ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">備註</span><input name="note" className={input} /></label>
-            <div className="md:col-span-3"><button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">建立合約</button></div>
+            <div className="md:col-span-3"><SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">建立合約</SubmitButton></div>
           </form>
         </details>
         {leases.filter((l) => l.status !== 'active').length > 0 && (
@@ -157,7 +158,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
                 <span className="text-slate-600">{t.name}{(t.phone_last4 || t.line_user_id) && <span className="ml-2 text-sm text-red-700">尚未清除手機後四碼／LINE 綁定</span>}</span>
                 {(t.phone_last4 || t.line_user_id) && (
                   <form action={clearFormerTenant}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
-                    <button className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">立即清除</button></form>
+                    <SubmitButton className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">立即清除</SubmitButton></form>
                 )}
               </li>
             ))}

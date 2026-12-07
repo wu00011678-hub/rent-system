@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import { requireAdmin } from '@/lib/auth';
 import { getBuildings } from '@/lib/data';
 import { updateBankAccount } from '../actions';
@@ -35,7 +36,7 @@ export default async function BuildingsPage() {
                 <input type="checkbox" name="confirm" value="yes" required className="size-5" />
                 我已確認帳戶正確（新帳戶從下一則訊息開始生效）
               </label>
-              <button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">儲存</button>
+              <SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">儲存</SubmitButton>
             </div>
           )}
         </form>

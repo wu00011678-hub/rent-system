@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import Link from 'next/link';
 import { compareRoom, getBuildings, getUnits, type TenantRow, type UnitRow } from '@/lib/data';
 import { setPhoneLast4 } from '../actions';
@@ -62,7 +63,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
                             <input type="hidden" name="tenant_id" value={t.id} />
                             <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="後四碼"
                               aria-label={`${u.room_no} ${t.name} 手機後四碼`} className="w-24 rounded-lg border border-slate-300 p-2 text-center text-lg tracking-widest" />
-                            <button className="rounded-lg bg-navy-700 px-3 py-2 text-white">儲存</button>
+                            <SubmitButton className="rounded-lg bg-navy-700 px-3 py-2 text-white">儲存</SubmitButton>
                           </form>
                         )}
                       </li>

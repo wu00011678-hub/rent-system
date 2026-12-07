@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import Link from 'next/link';
 import { requireAdmin } from '@/lib/auth';
 import { signOut } from '../login/actions';
@@ -18,7 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <span className="font-bold">租務管理後台</span>
         <form action={signOut} className="flex items-center gap-3 text-sm">
           <span className="hidden text-navy-100 sm:inline">{me.email}（{me.role === 'owner' ? '擁有者' : '管理員'}）</span>
-          <button className="rounded-lg border border-navy-100/40 px-3 py-1">登出</button>
+          <SubmitButton className="rounded-lg border border-navy-100/40 px-3 py-1">登出</SubmitButton>
         </form>
       </header>
       <nav className="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-slate-200 bg-white md:static md:flex md:gap-2 md:border-0 md:bg-transparent md:px-4 md:pt-3">

@@ -1,3 +1,4 @@
+import { SubmitButton } from '@/app/SubmitButton';
 import { requireAdmin } from '@/lib/auth';
 import { getUnits } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
@@ -42,7 +43,7 @@ export default async function SettingsPage() {
                   <span className="text-sm text-slate-500">{label}</span>
                   <input name="value" defaultValue={show(values.get(key))} placeholder={placeholder} disabled={!owner} className="rounded-lg border border-slate-300 p-3 disabled:bg-slate-50" />
                 </label>
-                {owner && <button className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</button>}
+                {owner && <SubmitButton className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</SubmitButton>}
               </form>
             </li>
           ))}
@@ -62,7 +63,7 @@ export default async function SettingsPage() {
                 <input name="period" type="month" required className="rounded-lg border border-slate-300 p-3" /></label>
               <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">度數</span>
                 <input name="reading" inputMode="decimal" required className="w-32 rounded-lg border border-slate-300 p-3" /></label>
-              <button className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</button>
+              <SubmitButton className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</SubmitButton>
             </form>
           </section>
         );
