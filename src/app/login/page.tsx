@@ -1,18 +1,22 @@
 import { sendReset, signIn } from './actions';
 import { RecoveryRedirect } from './RecoveryRedirect';
+import { supabaseKeyProblem } from '@/lib/env-check';
 
 const ERR: Record<string, string> = {
   invalid: '帳號或密碼錯誤',
   not_admin: '這個帳號不是管理員，請聯絡擁有者新增',
+  config: '系統連不上資料庫（Supabase 金鑰設定可能有誤），請聯絡系統管理者',
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ e?: string; forgot?: string; sent?: string }> }) {
   const { e, forgot, sent } = await searchParams;
   const input = 'rounded-lg border border-slate-300 p-3 text-lg';
+  const keyProblem = supabaseKeyProblem(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
       <RecoveryRedirect />
       <h1 className="text-2xl font-bold text-navy-800">租務管理後台</h1>
+      {keyProblem && <p className="rounded-lg bg-red-50 p-3 text-red-700">設定錯誤：Vercel 的 NEXT_PUBLIC_SUPABASE_ANON_KEY {keyProblem}。請重新複製金鑰並 Redeploy。</p>}
       {e && ERR[e] && <p className="rounded-lg bg-red-50 p-3 text-red-700">{ERR[e]}</p>}
       {sent && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">如果這個 Email 是管理員帳號，重設密碼信已寄出，請到信箱點連結（約 1 小時內有效）。</p>}
       {forgot ? (

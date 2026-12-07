@@ -9,7 +9,12 @@ export async function signIn(form: FormData) {
     email: String(form.get('email') ?? ''),
     password: String(form.get('password') ?? ''),
   });
-  if (error) redirect('/login?e=invalid');
+  if (error) {
+    // 只有帳密錯誤才顯示「帳號或密碼錯誤」；其他（金鑰設定錯、連不到 Supabase）顯示系統設定問題
+    if (error.code === 'invalid_credentials' || error.status === 400) redirect('/login?e=invalid');
+    console.error('signIn failed', error.status, error.code, error.message);
+    redirect('/login?e=config');
+  }
   redirect('/');
 }
 
