@@ -26,7 +26,7 @@ export function bindSuccessText(building: string, roomNo: string, name: string, 
   const lines = [`綁定成功：${building} ${roomNo} ${name}`];
   const b = bankBlock(bank);
   if (b) lines.push('', b);
-  lines.push('', '每月請從選單上傳電表度數與匯款證明。');
+  lines.push('', '每月 1～9 日請上傳電表度數：點選單「上傳電表」或傳「電表」。');
   return lines.join('\n');
 }
 
@@ -62,5 +62,5 @@ export function billText(label: string, monthLabel: string, bill: BillSummary | 
 }
 
 export function boundHelpText(label: string): string {
-  return `您已綁定 ${label}。\n傳「帳單」可查詢本月應繳金額；上傳電表度數、匯款證明請使用下方選單。`;
+  return `您已綁定 ${label}。\n傳「帳單」可查詢本月應繳金額，傳「電表」可上傳電表度數與照片（每月 1～9 日）。`;
 }

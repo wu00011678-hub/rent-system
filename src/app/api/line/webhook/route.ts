@@ -59,6 +59,11 @@ async function handle(ev: LineEvent) {
     .select('id, name, unit_id, units(room_no, buildings(name, bank_name, bank_code, bank_account, bank_account_holder))')
     .eq('line_user_id', userId).eq('is_active', true).maybeSingle();
   if (me) {
+    const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
+    if (/電表|度數|抄表/.test(text) && liffId) {
+      await reply(ev.replyToken, [{ type: 'text', text: `請點下方連結上傳本月電表度數與照片（每月 1～9 日開放）：\nhttps://liff.line.me/${liffId}` }]);
+      return;
+    }
     if (/帳單|繳費|租金|多少/.test(text)) {
       const period = taipeiToday().slice(0, 7);
       const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).maybeSingle();
