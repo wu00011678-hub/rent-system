@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { money, rocPeriod, STATUS_LABEL } from '@/lib/format';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { confirmPayment, rejectPayment } from './actions';
+import { confirmPayment, markPeriodPaid, rejectPayment } from './actions';
 
 type BillRow = {
   id: string; period: string; total: number; paid_amount: number; status: string;
@@ -28,6 +28,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   }
   const submitted = bills.filter((b) => b.status === 'submitted');
   const unpaid = bills.filter((b) => b.status !== 'submitted');
+  const byPeriod = new Map<string, BillRow[]>();
+  for (const b of bills) byPeriod.set(b.period, [...(byPeriod.get(b.period) ?? []), b]);
+  const periods = [...byPeriod.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const label = (b: BillRow) => `${b.units.buildings.name} ${b.units.room_no} ${b.units.tenants.filter((t) => t.is_active).map((t) => t.name).join('/')}`;
 
   const card = (b: BillRow) => (
@@ -68,6 +71,22 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
         <p className="mb-3 text-sm text-slate-500">租客已上傳匯款證明。確認入帳後輸入實收金額，按「已收款」；金額不同時，差額會自動帶入下個月。</p>
         {submitted.length ? <ul className="flex flex-col gap-3">{submitted.map(card)}</ul> : <p className="text-slate-500">目前沒有待核對的匯款。</p>}
       </section>
+      {periods.length > 0 && (
+        <section className="rounded-2xl bg-white p-4 shadow-sm">
+          <h2 className="mb-1 text-lg font-bold text-navy-800">整月標為已收款</h2>
+          <p className="mb-3 text-sm text-slate-500">適用於已經全部收齊的月份（例如匯入的歷史資料）。該月所有未繳、短繳、待核對的帳單都會改成全額已收款。</p>
+          <div className="flex flex-col gap-3">
+            {periods.map(([p, xs]) => (
+              <form key={p} action={markPeriodPaid} className="flex flex-wrap items-center gap-3 rounded-xl bg-navy-50 p-3">
+                <input type="hidden" name="period" value={p} />
+                <span className="font-medium">{rocPeriod(p)}：{xs.length} 筆，共 {money(xs.reduce((a, b) => a + b.total - b.paid_amount, 0))} 元</span>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="confirm" value="yes" required className="size-5" />我確認這 {xs.length} 筆都已全額收到</label>
+                <SubmitButton className="rounded-lg bg-emerald-600 px-4 py-2 font-bold text-white">全部標為已收款</SubmitButton>
+              </form>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-1 text-lg font-bold text-navy-800">未繳／短繳（{unpaid.length}）</h2>
         <p className="mb-3 text-sm text-slate-500">收到現金或沒有回報的匯款時，也可以在這裡直接登記。</p>

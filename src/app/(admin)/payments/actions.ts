@@ -42,3 +42,25 @@ export async function rejectPayment(form: FormData) {
   revalidatePath('/payments');
   redirect('/payments?ok=' + encodeURIComponent('已退回，帳單改為未繳'));
 }
+
+/**
+ * 整月一鍵標為已收款（例如匯入的歷史月份）：該月所有 未繳／短繳／待核對 帳單改為全額已收。
+ * 待度數（draft）的帳單金額未定，不會被標記。需勾選確認，並寫入審計紀錄。
+ */
+export async function markPeriodPaid(form: FormData) {
+  const me = await requireAdmin();
+  const period = String(form.get('period') ?? '');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || form.get('confirm') !== 'yes') redirect('/payments?err=' + encodeURIComponent('請勾選確認'));
+  const db = await createClient();
+  const { data: bills } = await db.from('bills').select('id, total, paid_amount, status').eq('period', period).in('status', ['issued', 'partial', 'submitted']);
+  const now = new Date().toISOString();
+  for (const b of bills ?? []) {
+    const { error } = await db.from('bills').update({ paid_amount: b.total, status: 'paid' }).eq('id', b.id);
+    if (error) throw new Error(error.message);
+  }
+  if (bills?.length) await db.from('payments').update({ confirmed_by: me.id, confirmed_at: now }).in('bill_id', bills.map((b) => b.id)).is('confirmed_at', null);
+  await audit(createAdminClient(), me.id, 'bill.period_marked_paid', period, bills ?? [], { count: bills?.length ?? 0 });
+  revalidatePath('/payments'); revalidatePath('/bills'); revalidatePath('/');
+  const [y, m] = period.split('-');
+  redirect('/payments?ok=' + encodeURIComponent(`${Number(y) - 1911}年${Number(m)}月共 ${bills?.length ?? 0} 筆已標為已收款`));
+}
