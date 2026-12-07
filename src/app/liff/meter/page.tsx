@@ -80,7 +80,7 @@ export default function MeterPage() {
           <dt className="text-slate-500">電費</dt><dd className="text-right">{money(result.electricity)} 元</dd>
           <dt className="font-bold">本月應繳</dt><dd className="text-right text-2xl font-bold text-brand-600">{money(result.total)} 元</dd>
         </dl>
-      ) : <p className="text-slate-600">已收到度數 {result.reading}。系統沒有上期度數，管理員確認後會通知您金額。</p>}
+      ) : <p className="text-slate-600">已收到度數 {result.reading}。上期度數待管理員確認，確認後傳「帳單」即可查詢金額。</p>}
       {result.abnormal && <p className="rounded-lg bg-orange-50 p-3 text-orange-800">本月用電量明顯高於平常，管理員會再確認。</p>}
       <p className="text-sm text-slate-500">傳「帳單」到聊天室可隨時查詢應繳金額。</p>
     </div>,
@@ -96,7 +96,7 @@ export default function MeterPage() {
         : !me.uploadOpen ? <p className="rounded-xl bg-orange-50 p-4 text-orange-800">開放上傳時間為每月 {me.window.from}～{me.window.to} 日。如需補登請聯絡管理員。</p>
         : (
         <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">
-          <div className="flex justify-between text-slate-600"><span>上期度數</span><span className="text-lg font-medium text-slate-900">{me.prevReading ?? '（無紀錄）'}</span></div>
+          <div className="flex justify-between text-slate-600"><span>上期度數</span><span className="text-lg font-medium text-slate-900">{me.prevReading ?? '（待管理員確認）'}</span></div>
           <label className="flex flex-col gap-1">
             <span className="font-medium">本期度數</span>
             <input value={reading} onChange={(e) => setReading(e.target.value.replace(/[^\d.]/g, ''))} inputMode="decimal" placeholder="看電表上的數字"

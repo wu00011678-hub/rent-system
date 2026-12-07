@@ -1,4 +1,5 @@
-import { tenantFromRequest, previousReading, getSetting } from '@/lib/tenant-context';
+import { tenantFromRequest, getSetting } from '@/lib/tenant-context';
+import { usablePreviousReading } from '@/lib/meter';
 import { dayOfMonth } from '@/core/dates';
 
 /** LIFF 首頁資料：房號、姓名、上期度數、本月帳單、上傳期間。 */
@@ -7,7 +8,7 @@ export async function GET(req: Request) {
   if (!ctx) return Response.json({ error: 'not_bound' }, { status: 401 });
   const { db, unit, period, today } = ctx;
   const [prev, rate, window, { data: bill }] = await Promise.all([
-    previousReading(db, unit.id, period),
+    usablePreviousReading(db, unit.id, period).then((r) => r.usable),
     getSetting<number>(db, 'electric_rate', 5),
     getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 }),
     db.from('bills').select('rent, electricity, carry_over, adjustment, water_fee, total, status, curr_reading').eq('unit_id', unit.id).eq('period', period).maybeSingle(),

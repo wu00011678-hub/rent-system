@@ -51,3 +51,18 @@ export function latestByUnit(
   }
   return out;
 }
+
+/** 上一個月份（YYYY-MM）。 */
+export function prevPeriodOf(period: string): string {
+  const [y, m] = period.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+}
+
+/**
+ * 可用來計算本月電費的上期度數：必須是上個月的度數。
+ * 若只有更早的度數（例如缺 11 月），回傳 null，帳單維持 draft 待管理員補登，避免多算電費。
+ */
+export async function usablePreviousReading(db: SupabaseClient, unitId: string, period: string): Promise<{ usable: number | null; latest: ReadingPoint | null }> {
+  const latest = await latestReadingBefore(db, unitId, period);
+  return { usable: latest && latest.period === prevPeriodOf(period) ? latest.reading : null, latest };
+}

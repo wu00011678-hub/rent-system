@@ -1,6 +1,7 @@
 import { calcBill, isAbnormalUsage } from '@/core/billing';
 import { dayOfMonth } from '@/core/dates';
-import { getSetting, previousReading, tenantFromRequest } from '@/lib/tenant-context';
+import { getSetting, tenantFromRequest } from '@/lib/tenant-context';
+import { usablePreviousReading } from '@/lib/meter';
 
 export const maxDuration = 30;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -29,7 +30,9 @@ export async function POST(req: Request) {
   if (photo.size > MAX_BYTES) return err('照片超過 5MB，請重新拍攝');
   if (!photo.type.startsWith('image/')) return err('只接受照片檔');
 
-  const prev = await previousReading(db, unit.id, period);
+  const { usable: prev, latest } = await usablePreviousReading(db, unit.id, period);
+  // 只有較早月份的度數時仍可擋明顯錯誤（本期小於更早的度數）
+  if (latest && reading < latest.reading) return err(`本期度數（${reading}）不可小於上次紀錄（${latest.reading}），請確認後再送出`);
   if (prev != null && reading < prev) return err(`本期度數（${reading}）不可小於上期度數（${prev}），請確認後再送出`);
 
   const { data: bill } = await db.from('bills').select('*').eq('unit_id', unit.id).eq('period', period).maybeSingle();
