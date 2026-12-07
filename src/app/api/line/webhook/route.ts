@@ -12,6 +12,7 @@ interface LineEvent {
   type: string; replyToken?: string;
   source?: { type: string; userId?: string };
   message?: { type: string; text?: string };
+  postback?: { data: string };
 }
 
 /**
@@ -44,6 +45,10 @@ async function handle(ev: LineEvent) {
     await db.from('tenants').update({ line_status: 'active' }).eq('line_user_id', userId);
     const { data: bound } = await db.from('tenants').select('id, name, units(room_no, buildings(name))').eq('line_user_id', userId).eq('is_active', true).maybeSingle();
     if (ev.replyToken) await reply(ev.replyToken, [{ type: 'text', text: bound ? boundHelpText(label(bound)) : welcomeText() }]);
+    return;
+  }
+  if (ev.type === 'postback' && ev.postback && ev.replyToken) {
+    await handleRenewal(db, userId, ev.postback.data, ev.replyToken);
     return;
   }
   if (ev.type !== 'message' || ev.message?.type !== 'text' || !ev.replyToken) return;
@@ -122,4 +127,20 @@ function looksLikeBinding(text: string) { return /\d{4}/.test(text.normalize('NF
 function label(t: { units: unknown }) {
   const u = t.units as { room_no: string; buildings: { name: string } };
   return `${u.buildings.name} ${u.room_no}`;
+}
+
+/** 合約 45 天提醒的「續約／不續租」按鈕（規格 4.5）。只接受該租客自己房間的合約。 */
+async function handleRenewal(db: ReturnType<typeof createAdminClient>, userId: string, data: string, replyToken: string) {
+  const p = new URLSearchParams(data);
+  const leaseId = p.get('lease'), choice = p.get('r');
+  if (!leaseId || (choice !== 'renewing' && choice !== 'not_renewing')) return;
+  const { data: me } = await db.from('tenants').select('id, unit_id').eq('line_user_id', userId).eq('is_active', true).maybeSingle();
+  if (!me) return;
+  const { data: lease } = await db.from('leases').select('id, renewal_status').eq('id', leaseId).eq('unit_id', me.unit_id).eq('status', 'active').maybeSingle();
+  if (!lease) { await reply(replyToken, [{ type: 'text', text: '找不到這份合約，請聯絡管理員。' }]); return; }
+  await db.from('leases').update({ renewal_status: choice }).eq('id', leaseId);
+  await db.from('audit_log').insert({ actor: null, action: 'lease.renewal_reply', target: leaseId, before: { renewal_status: lease.renewal_status }, after: { renewal_status: choice, by_tenant: me.id } });
+  await reply(replyToken, [{ type: 'text', text: choice === 'renewing'
+    ? '已收到：您要續約。管理員會再與您確認日期並辦理簽約。'
+    : '已收到：您不續租。請於到期前與管理員約定退租點交時間。如改變心意，請聯絡管理員。' }]);
 }
