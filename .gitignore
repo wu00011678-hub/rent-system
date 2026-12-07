@@ -1,0 +1,8 @@
+node_modules/
+.env
+.env.*
+!.env.example
+# 真實租客資料不進版控（只放在專案檔案）
+data/source.xlsx
+data/seed.json
+data/pending_phone.csv
