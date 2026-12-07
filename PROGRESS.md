@@ -14,12 +14,20 @@
   - schema.sql：新增 binding_attempts（綁定失敗鎖定）、notifications_log.attempts（重試 3 次）
   - 測試 38 項通過；schema 已在 Postgres 16 實際載入驗證
 
+- v0.3（2026-12-07）第一期前半：
+  - Next.js 16 專案、Supabase 登入（proxy.ts）、管理後台 PWA（深藍＋橘、行動優先）
+  - 總覽（依棟別切換、待辦清單）、月度總表（比照 Excel）、租客（手機後四碼、主要聯絡人、解除綁定）、
+    棟別收款帳戶（擁有者、二次確認、審計）、設定（含水費單價、店面上期水表度數）
+  - 月度明細 .xlsx 匯出（每棟一工作表、表尾公式）
+  - `scripts/seed_supabase.ts`：預覽／--apply，可重複執行
+  - schema：bills.note、admins 自讀權限
+  - 39 項測試通過、next build 成功；--apply 尚未對真實 Supabase 執行過
+
 ## 下一步（第一期）
-1. 建立 Next.js 專案骨架、Supabase migration、Excel 匯入寫入資料庫（先預覽、可重複執行）
-2. 管理後台：總覽、月度總表、租客與合約、棟別設定（手機後四碼輸入）
-3. LINE webhook 綁定
-4. LIFF 上傳度數與照片
-5. .xlsx 匯出
+1. 在真實 Supabase 專案跑 migration 與匯入（需要 Carl 建專案、填 .env.local）
+2. LINE webhook 綁定（需要 LINE channel secret／access token）
+3. LIFF 上傳度數與照片
+4. 每月 1 日自動建立 draft 帳單
 
 ## 已確認（Carl，2026-12-07）
 - 同房多位承租人：推播只發給主要聯絡人（後台可逐房調整）

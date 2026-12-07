@@ -64,6 +64,7 @@ create table bills (
   total int not null default 0, paid_amount int not null default 0,
   status text not null default 'draft' check (status in ('draft','issued','submitted','partial','paid')),
   due_date date, reminders_paused boolean not null default false,
+  note text,                                     -- 月度總表「備註」欄
   unique (unit_id, period)
 );
 
@@ -159,6 +160,7 @@ create policy admin_read on binding_attempts for select using (is_admin());
 create policy admin_read on buildings for select using (is_admin());
 create policy owner_write on buildings for all using (is_owner()) with check (is_owner());
 create policy owner_all on admins for all using (is_owner()) with check (is_owner());
+create policy self_read on admins for select using (id = auth.uid());   -- 管理員可讀自己的角色
 create policy admin_read on settings for select using (is_admin());
 create policy owner_write on settings for all using (is_owner()) with check (is_owner());
 

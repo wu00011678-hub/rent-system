@@ -1,0 +1,86 @@
+import Link from 'next/link';
+import { activeLease, compareRoom, getBills, getBuildings, getUnits } from '@/lib/data';
+import { currentPeriod, isPeriod, money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
+import { PeriodPicker } from '../PeriodPicker';
+
+const STATUS_COLOR: Record<string, string> = {
+  paid: 'bg-emerald-100 text-emerald-800', submitted: 'bg-orange-100 text-orange-800',
+  issued: 'bg-red-100 text-red-800', partial: 'bg-red-100 text-red-800', draft: 'bg-slate-100 text-slate-600',
+};
+
+/** 月度總表：版面比照現有 Excel（規格 4.7、4.8）。 */
+export default async function BillsPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+  const sp = await searchParams;
+  const period = isPeriod(sp.period) ? sp.period : currentPeriod();
+  const [buildings, units, bills] = await Promise.all([getBuildings(), getUnits(), getBills(period)]);
+  const billByUnit = new Map(bills.map((b) => [b.unit_id, b]));
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PeriodPicker path="/bills" period={period} />
+        <a href={`/api/export/monthly?period=${period}`} className="rounded-xl bg-brand-500 px-4 py-2 font-bold text-white">匯出 {rocPeriod(period)} .xlsx</a>
+      </div>
+      {buildings.map((b) => {
+        const rows = units.filter((u) => u.building_id === b.id).sort((x, y) => compareRoom(x.room_no, y.room_no));
+        const rentSum = rows.reduce((a, u) => a + (billByUnit.get(u.id)?.rent ?? 0), 0);
+        const totalSum = rows.reduce((a, u) => a + (billByUnit.get(u.id)?.total ?? 0), 0);
+        return (
+          <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
+            <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{rocPeriod(period)}{b.name}租金明細</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[960px] text-sm">
+                <thead className="bg-navy-50 text-left text-navy-700">
+                  <tr>
+                    {['姓名', '合約開始日', '合約到期日', '租金', '上期度數', '本期度數', '電費', '上次未繳', '應繳總額', '狀態', '備註', '補助'].map((h) => (
+                      <th key={h} className="whitespace-nowrap px-2 py-2 font-medium">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((u) => {
+                    const bill = billByUnit.get(u.id);
+                    const lease = activeLease(u.leases);
+                    const names = u.tenants.filter((t) => t.is_active).map((t) => t.name).join('/');
+                    const manager = u.tenants.some((t) => t.is_active && t.is_manager_resident);
+                    const subsidy = u.tenants.some((t) => t.is_active && t.has_subsidy);
+                    return (
+                      <tr key={u.id} className="border-t border-slate-100">
+                        <td className="whitespace-nowrap px-2 py-2 font-medium">{u.room_no === '店面' ? '' : u.room_no}{names || <span className="text-slate-400">（空房）</span>}{manager && '(管)'}</td>
+                        <td className="px-2 py-2">{rocDate(lease?.start_date)}</td>
+                        <td className="px-2 py-2">{rocDate(lease?.end_date)}</td>
+                        <td className="px-2 py-2 text-right">{bill ? money(bill.rent) : ''}</td>
+                        <td className="px-2 py-2 text-right">{bill?.prev_reading ?? ''}</td>
+                        <td className="px-2 py-2 text-right">{bill?.curr_reading ?? ''}</td>
+                        <td className="px-2 py-2 text-right">{bill ? money(bill.electricity) : ''}</td>
+                        <td className="px-2 py-2 text-right">{bill?.carry_over ? money(bill.carry_over) : ''}</td>
+                        <td className="px-2 py-2 text-right font-bold">{bill ? money(bill.total) : ''}</td>
+                        <td className="px-2 py-2">{bill && <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}</td>
+                        <td className="max-w-48 px-2 py-2 text-slate-600">{bill?.note}</td>
+                        <td className="px-2 py-2">{subsidy ? '有' : ''}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="border-t-2 border-navy-100 font-bold">
+                  <tr>
+                    <td className="px-2 py-2" colSpan={3}>租金總額／應繳總額</td>
+                    <td className="px-2 py-2 text-right">{money(rentSum)}</td>
+                    <td colSpan={4} />
+                    <td className="px-2 py-2 text-right">{money(totalSum)}</td>
+                    <td colSpan={3} />
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        );
+      })}
+      {bills.length === 0 && (
+        <p className="rounded-xl bg-white p-4 text-slate-500">
+          {rocPeriod(period)}還沒有帳單。每月 1 日會自動建立；初次上線請先執行資料匯入（見 README）。 <Link href="/" className="text-brand-600 underline">回總覽</Link>
+        </p>
+      )}
+    </div>
+  );
+}

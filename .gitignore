@@ -1,7 +1,12 @@
 node_modules/
+.next/
+out/
 .env
 .env.*
 !.env.example
+*.tsbuildinfo
+next-env.d.ts
+.vercel/
 # 真實租客資料不進版控（只放在專案檔案）
 data/source.xlsx
 data/seed.json

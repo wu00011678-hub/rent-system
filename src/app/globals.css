@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* 深藍＋橘色主色調（規格 4.7） */
+@theme {
+  --color-navy-50: #eef2f9;
+  --color-navy-100: #d6dff0;
+  --color-navy-600: #1e3a6e;
+  --color-navy-700: #172e58;
+  --color-navy-800: #112243;
+  --color-navy-900: #0b1730;
+  --color-brand-500: #f28c28;
+  --color-brand-600: #d9731a;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { @apply bg-navy-50 text-slate-900 antialiased; }
