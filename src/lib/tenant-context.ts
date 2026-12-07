@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { verifyLiffIdToken } from './line/verify-id-token';
 import { createAdminClient } from './supabase/admin';
+export { previousReading } from './meter';
 
 export interface TenantContext {
   db: SupabaseClient;
@@ -28,16 +29,6 @@ export async function tenantFromRequest(req: Request): Promise<TenantContext | n
     unit: { id: u.id, room_no: u.room_no, type: u.type, base_rent: u.base_rent, building: u.buildings },
     period: today.slice(0, 7), today,
   };
-}
-
-/** 上期電表度數：前一張有本期度數的帳單，否則最近一筆已確認的電表紀錄。 */
-export async function previousReading(db: SupabaseClient, unitId: string, period: string): Promise<number | null> {
-  const { data: bill } = await db.from('bills').select('curr_reading').eq('unit_id', unitId).lt('period', period)
-    .not('curr_reading', 'is', null).order('period', { ascending: false }).limit(1).maybeSingle();
-  if (bill?.curr_reading != null) return Number(bill.curr_reading);
-  const { data: m } = await db.from('meter_readings').select('reading').eq('unit_id', unitId).eq('meter_type', 'electric')
-    .lt('period', period).order('period', { ascending: false }).limit(1).maybeSingle();
-  return m ? Number(m.reading) : null;
 }
 
 export async function getSetting<T>(db: SupabaseClient, key: string, fallback: T): Promise<T> {
