@@ -18,8 +18,15 @@ export async function proxy(request: NextRequest) {
       },
     },
   );
+  const { pathname, searchParams } = request.nextUrl;
+  // Supabase 重設密碼連結若導回首頁（?code= 或 ?token_hash=），轉到重設密碼頁
+  if (pathname === '/' && (searchParams.has('code') || searchParams.has('token_hash'))) {
+    const url = request.nextUrl.clone();
+    url.pathname = '/auth/reset';
+    return NextResponse.redirect(url);
+  }
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user && !request.nextUrl.pathname.startsWith('/login')) {
+  if (!user && !pathname.startsWith('/login') && !pathname.startsWith('/auth/')) {
     const url = request.nextUrl.clone();
     url.pathname = '/login';
     url.search = '';
