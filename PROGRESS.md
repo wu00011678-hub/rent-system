@@ -23,6 +23,10 @@
   - schema：bills.note、admins 自讀權限
   - 39 項測試通過、next build 成功；--apply 尚未對真實 Supabase 執行過
 
+- 2026-12-07 上線：Vercel rent-system-vert.vercel.app、Supabase rent-sys（已匯入 10 月資料）
+- 忘記密碼／重設密碼頁；登入頁區分帳密錯誤與金鑰設定錯誤
+- 房間管理頁 /units/[id]：修改租客、退租（清除後四碼與 LINE）、新租客、新合約與合約歷史
+
 ## 下一步（第一期）
 1. 在真實 Supabase 專案跑 migration 與匯入（需要 Carl 建專案、填 .env.local）
 2. LINE webhook 綁定（需要 LINE channel secret／access token）
