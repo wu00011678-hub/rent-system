@@ -6,10 +6,15 @@ import { audit } from '@/lib/audit';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 
+/** 一間房最多同時幾位在租租客（現有資料最多 2 位共同承租人）。 */
+const MAX_TENANTS_PER_UNIT = 2;
+
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const date = (f: FormData, k: string) => { const v = str(f, k); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('日期格式不正確'); return v || null; };
 const int = (f: FormData, k: string) => { const v = str(f, k).replace(/,/g, ''); if (v === '') return null; const n = Number(v); if (!Number.isInteger(n) || n < 0) throw new Error('金額必須是整數'); return n; };
 const phone = (f: FormData) => { const v = str(f, 'phone_last4').normalize('NFKC'); if (v && !/^\d{4}$/.test(v)) throw new Error('手機後四碼必須是 4 位數字'); return v || null; };
+/** 可預期的錯誤：回到房間頁顯示紅字訊息，而不是錯誤頁。 */
+const fail = (unitId: string, msg: string): never => redirect(`/units/${unitId}?err=${encodeURIComponent(msg)}`);
 const done = (unitId: string) => { revalidatePath(`/units/${unitId}`); revalidatePath('/tenants'); revalidatePath('/bills'); revalidatePath('/'); redirect(`/units/${unitId}?ok=1`); };
 
 /** 修改租客基本資料（姓名、補助、管理員住戶）。 */
@@ -70,7 +75,12 @@ export async function addTenant(form: FormData) {
   const unitId = str(form, 'unit_id'), name = str(form, 'name');
   if (!name) throw new Error('姓名不能空白');
   const db = await createClient();
-  const { data: active } = await db.from('tenants').select('id').eq('unit_id', unitId).eq('is_active', true);
+  const { data: active } = await db.from('tenants').select('id, name').eq('unit_id', unitId).eq('is_active', true);
+  if ((active?.length ?? 0) >= MAX_TENANTS_PER_UNIT) {
+    fail(unitId, `這間房已有 ${active!.length} 位租客，最多 ${MAX_TENANTS_PER_UNIT} 位。換租客請先辦理舊租客退租。`);
+  }
+  if (active?.some((t) => t.name === name)) fail(unitId, `這間房已經有 ${name}，不用重複新增`);
+  if (active?.length && form.get('confirm_cotenant') !== 'on') fail(unitId, '這間房已有租客，請勾選確認是加入共同承租人');
   const row = {
     unit_id: unitId, name, phone_last4: phone(form), has_subsidy: form.get('has_subsidy') === 'on',
     is_primary_contact: !active?.length, is_active: true,

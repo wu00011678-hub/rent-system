@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { compareRoom, getBuildings, getUnits, type TenantRow, type UnitRow } from '@/lib/data';
-import { setPhoneLast4, setPrimaryContact, unbindLine } from '../actions';
+import { setPhoneLast4 } from '../actions';
 
 const FILTERS: Record<string, { label: string; fn: (t: TenantRow) => boolean }> = {
   no_phone: { label: '未填手機後四碼', fn: (t) => t.is_active && !t.phone_last4 },
@@ -9,15 +9,23 @@ const FILTERS: Record<string, { label: string; fn: (t: TenantRow) => boolean }> 
   stale: { label: '已退租待清除', fn: (t) => !t.is_active && !!(t.phone_last4 || t.line_user_id) },
 };
 
-/** 租客管理：手機後四碼由管理員在此手動輸入（規格 4.1、4.7）。 */
+function lineBadge(t: TenantRow) {
+  if (!t.line_user_id) return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">未綁定 LINE</span>;
+  if (t.line_status === 'blocked') return <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-700">LINE 已封鎖</span>;
+  return <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">LINE 已綁定</span>;
+}
+
+/** 租客總表：一間房一張卡片，同房租客列在一起（規格 4.7）。 */
 export default async function TenantsPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const { f } = await searchParams;
   const filter = f ? FILTERS[f] : undefined;
   const [buildings, units] = await Promise.all([getBuildings(), getUnits()]);
+  const shown = (u: UnitRow) => u.tenants.filter((t) => (filter ? filter.fn(t) : t.is_active))
+    .sort((a, b) => Number(b.is_primary_contact) - Number(a.is_primary_contact));
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-slate-500">點租客姓名可修改姓名、辦理退租、新增租客或建立新合約。</p>
+      <p className="text-sm text-slate-500">一間房一張卡片。點房號進入房間管理：改姓名、退租、新租客、合約。</p>
       <div className="flex flex-wrap gap-2">
         <Link href="/tenants" className={`rounded-full px-3 py-1 text-sm ${!filter ? 'bg-navy-700 text-white' : 'bg-white'}`}>全部</Link>
         {Object.entries(FILTERS).map(([k, v]) => (
@@ -25,53 +33,44 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
         ))}
       </div>
       {buildings.map((b) => {
-        const rows: [UnitRow, TenantRow][] = units
-          .filter((u) => u.building_id === b.id)
-          .sort((x, y) => compareRoom(x.room_no, y.room_no))
-          .flatMap((u) => u.tenants.filter((t) => (filter ? filter.fn(t) : t.is_active)).map((t) => [u, t] as [UnitRow, TenantRow]));
-        const vacant = filter ? [] : units.filter((u) => u.building_id === b.id && !u.tenants.some((t) => t.is_active)).sort((x, y) => compareRoom(x.room_no, y.room_no));
-        if (rows.length === 0 && vacant.length === 0) return null;
+        const rooms = units.filter((u) => u.building_id === b.id).sort((x, y) => compareRoom(x.room_no, y.room_no))
+          .map((u) => ({ u, list: shown(u) }))
+          .filter(({ u, list }) => list.length > 0 || (!filter && !u.tenants.some((t) => t.is_active)));
+        if (rooms.length === 0) return null;
         return (
-          <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
+          <section key={b.id}>
             <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{b.name}</h2>
-            <ul className="divide-y divide-slate-100">
-              {rows.map(([u, t]) => (
-                <li key={t.id} className="flex flex-wrap items-center gap-3 py-3">
-                  <div className="min-w-32 flex-1">
-                    <Link href={`/units/${u.id}`} className="font-medium text-navy-800 underline decoration-slate-300 underline-offset-4">{u.room_no} {t.name}{t.is_manager_resident && '(管)'} ›</Link>
-                    <div className="text-xs text-slate-500">
-                      {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・
-                      {t.line_user_id ? (t.line_status === 'blocked' ? <span className="text-red-600">LINE 已封鎖</span> : <span className="text-emerald-700">LINE 已綁定</span>) : '未綁定 LINE'}
-                      {!t.is_active && '・已退租'}
-                    </div>
-                  </div>
-                  <form action={setPhoneLast4} className="flex items-center gap-2">
-                    <input type="hidden" name="tenant_id" value={t.id} />
-                    <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="後四碼"
-                      aria-label={`${u.room_no} ${t.name} 手機後四碼`} className="w-24 rounded-lg border border-slate-300 p-2 text-center text-lg tracking-widest" />
-                    <button className="rounded-lg bg-navy-700 px-3 py-2 text-white">儲存</button>
-                  </form>
-                  {!t.is_primary_contact && t.is_active && (
-                    <form action={setPrimaryContact}>
-                      <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={u.id} />
-                      <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">設為主要聯絡人</button>
-                    </form>
-                  )}
-                  {t.line_user_id && (
-                    <form action={unbindLine}>
-                      <input type="hidden" name="tenant_id" value={t.id} />
-                      <button className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">解除 LINE 綁定</button>
-                    </form>
-                  )}
-                </li>
+            <div className="grid gap-3 md:grid-cols-2">
+              {rooms.map(({ u, list }) => (
+                <div key={u.id} className="rounded-2xl bg-white p-3 shadow-sm">
+                  <Link href={`/units/${u.id}`} className="mb-2 flex items-center justify-between rounded-lg bg-navy-50 px-3 py-2">
+                    <span className="text-lg font-bold text-navy-800">{u.room_no}</span>
+                    <span className="text-sm text-navy-700">{list.length === 0 ? '空房・新增租客 ›' : `${list.length} 位租客・管理 ›`}</span>
+                  </Link>
+                  <ul className="divide-y divide-slate-100">
+                    {list.map((t) => (
+                      <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
+                        <div className="min-w-28 flex-1">
+                          <div className="font-medium">{t.name}{t.is_manager_resident && '(管)'}{!t.is_active && <span className="ml-1 text-sm text-slate-500">（已退租）</span>}</div>
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {t.is_active && <span className="rounded-full bg-navy-100 px-2 py-0.5 text-xs text-navy-700">{t.is_primary_contact ? '主要聯絡人' : '共同承租人'}</span>}
+                            {lineBadge(t)}
+                          </div>
+                        </div>
+                        {t.is_active && (
+                          <form action={setPhoneLast4} className="flex items-center gap-2">
+                            <input type="hidden" name="tenant_id" value={t.id} />
+                            <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} placeholder="後四碼"
+                              aria-label={`${u.room_no} ${t.name} 手機後四碼`} className="w-24 rounded-lg border border-slate-300 p-2 text-center text-lg tracking-widest" />
+                            <button className="rounded-lg bg-navy-700 px-3 py-2 text-white">儲存</button>
+                          </form>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               ))}
-            </ul>
-            {vacant.length > 0 && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">
-                <span className="text-slate-500">空房：</span>
-                {vacant.map((u) => <Link key={u.id} href={`/units/${u.id}`} className="rounded-full bg-slate-100 px-3 py-1">{u.room_no}（新增租客）</Link>)}
-              </div>
-            )}
+            </div>
           </section>
         );
       })}

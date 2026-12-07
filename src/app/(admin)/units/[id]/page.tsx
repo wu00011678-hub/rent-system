@@ -11,9 +11,9 @@ const btn = 'rounded-xl bg-navy-700 px-4 py-3 font-medium text-white';
 const card = 'rounded-2xl bg-white p-4 shadow-sm';
 
 /** 房間管理：租客資料、退租、新入住、合約（含歷史）。 */
-export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const { id } = await params;
-  const { ok } = await searchParams;
+  const { ok, err } = await searchParams;
   const db = await createClient();
   const { data: unit } = await db.from('units')
     .select('*, buildings(name), tenants(*), leases(id, unit_id, start_date, end_date, rent, deposit, note, status, renewal_status)')
@@ -33,6 +33,8 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         <span className={`rounded-full px-3 py-1 text-sm ${unit.status === 'vacant' ? 'bg-slate-200' : 'bg-emerald-100 text-emerald-800'}`}>{unit.status === 'vacant' ? '空房' : '在租'}</span>
       </div>
       <h1 className="text-2xl font-bold text-navy-800">{title}</h1>
+      {err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{err}</p>}
+      {active.length > 2 && <p className="rounded-lg bg-orange-50 p-3 text-orange-800">這間房目前有 {active.length} 位在租租客，超過上限 2 位。若是測試時多加的，請對多餘的人按「辦理退租」。</p>}
       {ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">已儲存。</p>}
 
       {/* 目前租客 */}
@@ -84,19 +86,26 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      {/* 新增租客 */}
-      <section className={card}>
-        <h2 className="mb-1 text-lg font-bold text-navy-800">新增租客</h2>
-        <p className="mb-3 text-sm text-slate-500">新租客入住，或加入共同承租人。房間沒有其他租客時，會自動成為主要聯絡人。</p>
-        <form action={addTenant} className="flex flex-wrap items-end gap-3">
-          <input type="hidden" name="unit_id" value={id} />
-          <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span><input name="name" required className={input} /></label>
-          <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
-            <input name="phone_last4" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
-          <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" className="size-5" />租屋補助</label>
-          <button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</button>
-        </form>
-      </section>
+      {/* 新增租客：空房＝新租客入住；已有 1 位＝加入共同承租人（需勾選確認）；滿 2 位＝不顯示 */}
+      {active.length < 2 ? (
+        <section className={card}>
+          <h2 className="mb-1 text-lg font-bold text-navy-800">{active.length === 0 ? '新租客入住' : '加入共同承租人'}</h2>
+          <p className="mb-3 text-sm text-slate-500">
+            {active.length === 0 ? '新增後會自動成為主要聯絡人，接著請在下方建立新合約。' : `這間房已有 ${active[0]!.name}。要換租客，請先在上方幫舊租客「辦理退租」，不要在這裡新增。`}
+          </p>
+          <form action={addTenant} className="flex flex-wrap items-end gap-3">
+            <input type="hidden" name="unit_id" value={id} />
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span><input name="name" required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
+              <input name="phone_last4" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
+            <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" className="size-5" />租屋補助</label>
+            {active.length > 0 && <label className="flex items-center gap-2 py-3"><input type="checkbox" name="confirm_cotenant" required className="size-5" />確認是和 {active[0]!.name} 同住的共同承租人</label>}
+            <button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</button>
+          </form>
+        </section>
+      ) : (
+        <p className="rounded-xl bg-white p-4 text-sm text-slate-500 shadow-sm">這間房已有 2 位租客（上限）。要換人請先辦理退租。</p>
+      )}
 
       {/* 合約 */}
       <section className={card}>
