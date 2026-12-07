@@ -1,0 +1,160 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { createClient } from '@/lib/supabase/server';
+import type { LeaseRow, TenantRow } from '@/lib/data';
+import { money, rocDate } from '@/lib/format';
+import { setPhoneLast4, setPrimaryContact, unbindLine } from '../../actions';
+import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateLease, updateTenant } from '../actions';
+
+const input = 'rounded-lg border border-slate-300 p-3';
+const btn = 'rounded-xl bg-navy-700 px-4 py-3 font-medium text-white';
+const card = 'rounded-2xl bg-white p-4 shadow-sm';
+
+/** 房間管理：租客資料、退租、新入住、合約（含歷史）。 */
+export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+  const { id } = await params;
+  const { ok } = await searchParams;
+  const db = await createClient();
+  const { data: unit } = await db.from('units')
+    .select('*, buildings(name), tenants(*), leases(id, unit_id, start_date, end_date, rent, deposit, note, status, renewal_status)')
+    .eq('id', id).maybeSingle();
+  if (!unit) notFound();
+  const tenants = (unit.tenants as TenantRow[]).sort((a, b) => Number(b.is_active) - Number(a.is_active) || Number(b.is_primary_contact) - Number(a.is_primary_contact));
+  const active = tenants.filter((t) => t.is_active), former = tenants.filter((t) => !t.is_active);
+  const leases = (unit.leases as (LeaseRow & { rent: number; deposit: number | null; note: string | null })[])
+    .sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? ''));
+  const current = leases.find((l) => l.status === 'active');
+  const title = `${(unit.buildings as { name: string }).name} ${unit.room_no}`;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <Link href="/tenants" className="text-navy-700">‹ 租客列表</Link>
+        <span className={`rounded-full px-3 py-1 text-sm ${unit.status === 'vacant' ? 'bg-slate-200' : 'bg-emerald-100 text-emerald-800'}`}>{unit.status === 'vacant' ? '空房' : '在租'}</span>
+      </div>
+      <h1 className="text-2xl font-bold text-navy-800">{title}</h1>
+      {ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">已儲存。</p>}
+
+      {/* 目前租客 */}
+      <section className={card}>
+        <h2 className="mb-3 text-lg font-bold text-navy-800">目前租客</h2>
+        {active.length === 0 && <p className="text-slate-500">目前沒有租客。新租客入住請在下方新增。</p>}
+        <div className="flex flex-col gap-4">
+          {active.map((t) => (
+            <div key={t.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3">
+              <div className="text-sm text-slate-500">
+                {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・{t.line_user_id ? (t.line_status === 'blocked' ? 'LINE 已封鎖' : 'LINE 已綁定') : '未綁定 LINE'}
+              </div>
+              <form action={updateTenant} className="flex flex-wrap items-end gap-3">
+                <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
+                <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span>
+                  <input name="name" defaultValue={t.name} required className={input} /></label>
+                <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" defaultChecked={t.has_subsidy} className="size-5" />租屋補助</label>
+                <label className="flex items-center gap-2 py-3"><input type="checkbox" name="is_manager_resident" defaultChecked={t.is_manager_resident} className="size-5" />管理員住戶</label>
+                <button className={btn}>儲存</button>
+              </form>
+              <form action={setPhoneLast4} className="flex items-end gap-3">
+                <input type="hidden" name="tenant_id" value={t.id} />
+                <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
+                  <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
+                <button className={btn}>儲存</button>
+              </form>
+              <div className="flex flex-wrap gap-2">
+                {!t.is_primary_contact && (
+                  <form action={setPrimaryContact}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
+                    <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">設為主要聯絡人</button></form>
+                )}
+                {t.line_user_id && (
+                  <form action={unbindLine}><input type="hidden" name="tenant_id" value={t.id} />
+                    <button className="rounded-lg border border-slate-300 px-3 py-2 text-sm">解除 LINE 綁定</button></form>
+                )}
+              </div>
+              <details className="rounded-lg bg-red-50 p-3">
+                <summary className="cursor-pointer font-medium text-red-700">辦理退租</summary>
+                <form action={moveOutTenant} className="mt-3 flex flex-col gap-3">
+                  <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
+                  <label className="flex items-center gap-2"><input type="checkbox" name="clear_now" defaultChecked className="size-5" />立即清除手機後四碼並解除 LINE 綁定（取消勾選＝稍後處理，會列入總覽待辦）</label>
+                  {active.length === 1 && <p className="text-sm text-red-700">這是房間最後一位租客：目前合約會標為結束，房間改為空房。</p>}
+                  <label className="flex items-center gap-2"><input type="checkbox" required className="size-5" />我確認 {t.name} 要退租</label>
+                  <button className="rounded-xl bg-red-600 px-4 py-3 font-bold text-white">確認退租</button>
+                </form>
+              </details>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 新增租客 */}
+      <section className={card}>
+        <h2 className="mb-1 text-lg font-bold text-navy-800">新增租客</h2>
+        <p className="mb-3 text-sm text-slate-500">新租客入住，或加入共同承租人。房間沒有其他租客時，會自動成為主要聯絡人。</p>
+        <form action={addTenant} className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="unit_id" value={id} />
+          <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span><input name="name" required className={input} /></label>
+          <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
+            <input name="phone_last4" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
+          <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" className="size-5" />租屋補助</label>
+          <button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</button>
+        </form>
+      </section>
+
+      {/* 合約 */}
+      <section className={card}>
+        <h2 className="mb-3 text-lg font-bold text-navy-800">合約</h2>
+        {current ? (
+          <form action={updateLease} className="mb-4 grid gap-3 md:grid-cols-3">
+            <input type="hidden" name="lease_id" value={current.id} /><input type="hidden" name="unit_id" value={id} />
+            <p className="text-sm text-slate-500 md:col-span-3">目前合約（打錯可在這裡更正）</p>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日</span><input type="date" name="start_date" defaultValue={current.start_date ?? ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">到期日</span><input type="date" name="end_date" defaultValue={current.end_date ?? ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={current.rent} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={current.deposit ?? ''} className={input} /></label>
+            <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">備註</span><input name="note" defaultValue={current.note ?? ''} className={input} /></label>
+            <div className="md:col-span-3"><button className={btn}>儲存更正</button></div>
+          </form>
+        ) : <p className="mb-4 text-slate-500">目前沒有有效合約。</p>}
+        <details className="rounded-lg bg-navy-50 p-3" open={!current}>
+          <summary className="cursor-pointer font-medium text-navy-700">建立新合約（新租客入住或續約）</summary>
+          <form action={addLease} className="mt-3 grid gap-3 md:grid-cols-3">
+            <input type="hidden" name="unit_id" value={id} />
+            {current && <p className="text-sm text-orange-700 md:col-span-3">目前合約會標為「已結束」並保留在歷史紀錄。</p>}
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日</span><input type="date" name="start_date" required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">到期日</span><input type="date" name="end_date" required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={unit.base_rent || ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" className={input} /></label>
+            <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">備註</span><input name="note" className={input} /></label>
+            <div className="md:col-span-3"><button className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">建立合約</button></div>
+          </form>
+        </details>
+        {leases.filter((l) => l.status !== 'active').length > 0 && (
+          <div className="mt-4">
+            <h3 className="mb-2 text-sm font-medium text-slate-500">合約歷史</h3>
+            <ul className="flex flex-col gap-1 text-sm">
+              {leases.filter((l) => l.status !== 'active').map((l) => (
+                <li key={l.id} className="text-slate-600">{rocDate(l.start_date)}～{rocDate(l.end_date)}・{money(l.rent)} 元・{l.status === 'ended' ? '已結束' : '提前終止'}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {/* 已退租 */}
+      {former.length > 0 && (
+        <section className={card}>
+          <h2 className="mb-3 text-lg font-bold text-navy-800">已退租</h2>
+          <ul className="flex flex-col gap-2">
+            {former.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-600">{t.name}{(t.phone_last4 || t.line_user_id) && <span className="ml-2 text-sm text-red-700">尚未清除手機後四碼／LINE 綁定</span>}</span>
+                {(t.phone_last4 || t.line_user_id) && (
+                  <form action={clearFormerTenant}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
+                    <button className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">立即清除</button></form>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

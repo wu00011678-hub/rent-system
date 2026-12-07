@@ -17,6 +17,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-4">
+      <p className="text-sm text-slate-500">點租客姓名可修改姓名、辦理退租、新增租客或建立新合約。</p>
       <div className="flex flex-wrap gap-2">
         <Link href="/tenants" className={`rounded-full px-3 py-1 text-sm ${!filter ? 'bg-navy-700 text-white' : 'bg-white'}`}>全部</Link>
         {Object.entries(FILTERS).map(([k, v]) => (
@@ -28,7 +29,8 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
           .filter((u) => u.building_id === b.id)
           .sort((x, y) => compareRoom(x.room_no, y.room_no))
           .flatMap((u) => u.tenants.filter((t) => (filter ? filter.fn(t) : t.is_active)).map((t) => [u, t] as [UnitRow, TenantRow]));
-        if (rows.length === 0) return null;
+        const vacant = filter ? [] : units.filter((u) => u.building_id === b.id && !u.tenants.some((t) => t.is_active)).sort((x, y) => compareRoom(x.room_no, y.room_no));
+        if (rows.length === 0 && vacant.length === 0) return null;
         return (
           <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
             <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{b.name}</h2>
@@ -36,7 +38,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
               {rows.map(([u, t]) => (
                 <li key={t.id} className="flex flex-wrap items-center gap-3 py-3">
                   <div className="min-w-32 flex-1">
-                    <div className="font-medium">{u.room_no} {t.name}{t.is_manager_resident && '(管)'}</div>
+                    <Link href={`/units/${u.id}`} className="font-medium text-navy-800 underline decoration-slate-300 underline-offset-4">{u.room_no} {t.name}{t.is_manager_resident && '(管)'} ›</Link>
                     <div className="text-xs text-slate-500">
                       {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・
                       {t.line_user_id ? (t.line_status === 'blocked' ? <span className="text-red-600">LINE 已封鎖</span> : <span className="text-emerald-700">LINE 已綁定</span>) : '未綁定 LINE'}
@@ -64,6 +66,12 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
                 </li>
               ))}
             </ul>
+            {vacant.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-sm">
+                <span className="text-slate-500">空房：</span>
+                {vacant.map((u) => <Link key={u.id} href={`/units/${u.id}`} className="rounded-full bg-slate-100 px-3 py-1">{u.room_no}（新增租客）</Link>)}
+              </div>
+            )}
           </section>
         );
       })}
