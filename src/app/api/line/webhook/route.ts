@@ -1,0 +1,125 @@
+import { createAdminClient } from '@/lib/supabase/admin';
+import { verifyLineSignature } from '@/lib/line/signature';
+import { reply } from '@/lib/line/client';
+import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/binding';
+import { taipeiToday } from '@/core/dates';
+import type { Building, Tenant, Unit } from '@/core/types';
+import { billText, bindSuccessText, boundHelpText, LOCKED_TEXT, welcomeText, type BankInfo } from '@/lib/line/messages';
+
+export const maxDuration = 20;
+
+interface LineEvent {
+  type: string; replyToken?: string;
+  source?: { type: string; userId?: string };
+  message?: { type: string; text?: string };
+}
+
+/**
+ * LINE webhook（規格 3.1、4.1）：驗證簽章後處理
+ * follow → 歡迎訊息；unfollow → 標記無法推播；文字 → 未綁定者做綁定，已綁定者查帳單或說明。
+ */
+export async function POST(req: Request) {
+  const raw = await req.text();
+  if (!verifyLineSignature(raw, req.headers.get('x-line-signature'), process.env.LINE_CHANNEL_SECRET ?? '')) {
+    return new Response('bad signature', { status: 401 });
+  }
+  const { events = [] } = JSON.parse(raw) as { events?: LineEvent[] };
+  // 逐一處理；單一事件出錯不影響其他事件，且一律回 200 避免 LINE 重送
+  for (const ev of events) {
+    try { await handle(ev); } catch (e) { console.error('webhook event failed', ev.type, e); }
+  }
+  return Response.json({ ok: true });
+}
+
+async function handle(ev: LineEvent) {
+  const userId = ev.source?.type === 'user' ? ev.source.userId : undefined;
+  if (!userId) return;
+  const db = createAdminClient();
+
+  if (ev.type === 'unfollow') {
+    await db.from('tenants').update({ line_status: 'blocked' }).eq('line_user_id', userId);
+    return;
+  }
+  if (ev.type === 'follow') {
+    await db.from('tenants').update({ line_status: 'active' }).eq('line_user_id', userId);
+    const { data: bound } = await db.from('tenants').select('id, name, units(room_no, buildings(name))').eq('line_user_id', userId).eq('is_active', true).maybeSingle();
+    if (ev.replyToken) await reply(ev.replyToken, [{ type: 'text', text: bound ? boundHelpText(label(bound)) : welcomeText() }]);
+    return;
+  }
+  if (ev.type !== 'message' || ev.message?.type !== 'text' || !ev.replyToken) return;
+  const text = ev.message.text ?? '';
+
+  // 已綁定：查帳單或顯示說明
+  const { data: me } = await db.from('tenants')
+    .select('id, name, unit_id, units(room_no, buildings(name, bank_name, bank_code, bank_account, bank_account_holder))')
+    .eq('line_user_id', userId).eq('is_active', true).maybeSingle();
+  if (me) {
+    if (/帳單|繳費|租金|多少/.test(text)) {
+      const period = taipeiToday().slice(0, 7);
+      const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).maybeSingle();
+      const unit = me.units as unknown as { room_no: string; buildings: BankInfo & { name: string } };
+      await reply(ev.replyToken, [{ type: 'text', text: billText(label(me), `${Number(period.slice(5))} 月`,
+        bill ? { ...bill, hasReading: bill.curr_reading != null || unit.room_no === '店面' } : null, unit.buildings) }]);
+    } else {
+      await reply(ev.replyToken, [{ type: 'text', text: boundHelpText(label(me)) }]);
+    }
+    return;
+  }
+
+  // 未綁定：鎖定檢查（15 分鐘內失敗 5 次）
+  const since = new Date(Date.now() - 15 * 60_000).toISOString();
+  const { data: fails } = await db.from('binding_attempts').select('at').eq('line_user_id', userId).eq('success', false).gte('at', since);
+  if (isLocked((fails ?? []).map((f) => Date.parse(f.at)), Date.now())) {
+    await reply(ev.replyToken, [{ type: 'text', text: LOCKED_TEXT }]);
+    return;
+  }
+
+  const { data: bRows } = await db.from('buildings').select('id, name, address_keyword, bank_name, bank_code, bank_account, bank_account_holder');
+  const buildings: Building[] = (bRows ?? []).map((b) => ({ id: b.id, addressKeyword: b.address_keyword }));
+  const parsed = parseBinding(text, buildings);
+  let tenant: Tenant | null = null;
+  if (parsed.ok) {
+    const [{ data: uRows }, { data: tRows }] = await Promise.all([
+      db.from('units').select('id, building_id, room_no, type').eq('building_id', parsed.value.building.id),
+      db.from('tenants').select('id, unit_id, name, phone_last4, line_user_id, line_status, is_primary_contact, is_active, units!inner(building_id)')
+        .eq('units.building_id', parsed.value.building.id).eq('is_active', true),
+    ]);
+    const units: Unit[] = (uRows ?? []).map((u) => ({ id: u.id, buildingId: u.building_id, roomNo: u.room_no, type: u.type }));
+    const tenants: Tenant[] = (tRows ?? []).map((t) => ({
+      id: t.id, unitId: t.unit_id, name: t.name, phoneLast4: t.phone_last4, lineUserId: t.line_user_id,
+      lineStatus: t.line_status, isPrimaryContact: t.is_primary_contact, isActive: t.is_active,
+    }));
+    tenant = matchTenant(parsed.value, units, tenants);
+    // 一位租客只能綁一個 LINE；重新綁定需管理員先解除（規格 4.1）
+    if (tenant?.lineUserId && tenant.lineUserId !== userId) tenant = null;
+  }
+
+  if (!tenant || !parsed.ok) {
+    if (!looksLikeBinding(text)) { // 閒聊不算失敗次數，回綁定說明
+      await reply(ev.replyToken, [{ type: 'text', text: welcomeText() }]);
+      return;
+    }
+    await db.from('binding_attempts').insert({ line_user_id: userId, success: false });
+    await reply(ev.replyToken, [{ type: 'text', text: BIND_FAIL_MESSAGE }]); // 不透露是哪一段錯誤
+    return;
+  }
+
+  const { error } = await db.from('tenants').update({ line_user_id: userId, bound_at: new Date().toISOString(), line_status: 'active' }).eq('id', tenant.id).is('line_user_id', null);
+  if (error) { // 例如此 LINE 帳號已綁定別人（line_user_id 唯一）
+    await db.from('binding_attempts').insert({ line_user_id: userId, success: false });
+    await reply(ev.replyToken, [{ type: 'text', text: BIND_FAIL_MESSAGE }]);
+    return;
+  }
+  await db.from('binding_attempts').insert({ line_user_id: userId, success: true });
+  await db.from('audit_log').insert({ actor: null, action: 'tenant.line_bound', target: tenant.id, after: { line_user_id: userId } });
+  const b = (bRows ?? []).find((x) => x.id === parsed.value.building.id)!;
+  await reply(ev.replyToken, [{ type: 'text', text: bindSuccessText(b.name, parsed.value.roomNo, tenant.name, b) }]);
+}
+
+/** 看起來像綁定文字（有 4 碼數字）才算失敗次數的錯誤訊息；閒聊則回歡迎說明。 */
+function looksLikeBinding(text: string) { return /\d{4}/.test(text.normalize('NFKC')); }
+
+function label(t: { units: unknown }) {
+  const u = t.units as { room_no: string; buildings: { name: string } };
+  return `${u.buildings.name} ${u.room_no}`;
+}
