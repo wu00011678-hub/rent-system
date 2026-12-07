@@ -7,6 +7,8 @@ const NAV = [
   { href: '/', label: '總覽' },
   { href: '/bills', label: '月度總表' },
   { href: '/meters', label: '電表' },
+  { href: '/payments', label: '收款' },
+  { href: '/repairs', label: '報修' },
   { href: '/tenants', label: '租客' },
   { href: '/notifications', label: '通知' },
   { href: '/buildings', label: '棟別' },

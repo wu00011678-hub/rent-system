@@ -64,7 +64,7 @@ export default async function Overview({ searchParams }: { searchParams: SP }) {
       <section>
         <h2 className="mb-2 font-bold text-navy-800">待辦</h2>
         <ul className="flex flex-col gap-2">
-          {todo('待核對的匯款', group.submitted.length, `/bills?period=${period}`)}
+          {todo('待核對的匯款', group.submitted.length, '/payments')}
           {todo('尚未填收款帳戶的棟別（不會發帳單通知）', noBank.length, '/buildings')}
           {todo('尚未填手機後四碼（無法綁定 LINE）', noPhone.length, '/tenants?f=no_phone')}
           {todo('主要聯絡人尚未綁定 LINE', unbound.length, '/tenants?f=unbound')}

@@ -1,0 +1,54 @@
+import { tenantFromRequest } from '@/lib/tenant-context';
+
+export const maxDuration = 30;
+const err = (message: string, status = 400) => Response.json({ error: message }, { status });
+
+/** 匯款證明頁資料：本月帳單（含金額與狀態）與該棟收款帳戶。 */
+export async function GET(req: Request) {
+  const ctx = await tenantFromRequest(req);
+  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  const { db, unit, period } = ctx;
+  // 本月帳單；若本月尚未出帳，取最近一張未繳清的
+  const { data: bills } = await db.from('bills').select('id, period, total, paid_amount, status').eq('unit_id', unit.id)
+    .lte('period', period).order('period', { ascending: false }).limit(3);
+  const bill = (bills ?? []).find((b) => b.period === period) ?? (bills ?? []).find((b) => b.status !== 'paid') ?? null;
+  return Response.json({ building: unit.building.name, roomNo: unit.room_no, name: ctx.tenant.name, bank: unit.building, bill });
+}
+
+/**
+ * 上傳匯款證明（規格 4.2）：截圖或貼上網銀文字擇一；金額預設應繳總額可改；後五碼選填。
+ * 上傳後帳單狀態改為「已回報待核對」（submitted），15／22 日不再催繳。
+ */
+export async function POST(req: Request) {
+  const ctx = await tenantFromRequest(req);
+  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  const { db, unit, tenant } = ctx;
+  const form = await req.formData();
+  const billId = String(form.get('bill_id') ?? '');
+  const amount = Number(String(form.get('amount') ?? '').replace(/[,\s]/g, ''));
+  const last5 = String(form.get('last5') ?? '').replace(/\D/g, '');
+  const text = String(form.get('proof_text') ?? '').trim().slice(0, 2000);
+  const photo = form.get('photo');
+  if (!Number.isInteger(amount) || amount <= 0) return err('請輸入正確的匯款金額');
+  if (last5 && last5.length !== 5) return err('匯款帳號後五碼應為 5 位數字');
+  const hasPhoto = photo instanceof File && photo.size > 0;
+  if (!hasPhoto && !text) return err('請上傳轉帳截圖，或貼上網銀轉帳文字');
+  if (hasPhoto && (photo.size > 5 * 1024 * 1024 || !photo.type.startsWith('image/'))) return err('截圖須為 5MB 以內的圖片');
+
+  const { data: bill } = await db.from('bills').select('id, status, period').eq('id', billId).eq('unit_id', unit.id).maybeSingle();
+  if (!bill) return err('找不到帳單，請聯絡管理員');
+  if (bill.status === 'paid') return err('這張帳單已經繳清，不用再上傳');
+
+  let proofPath: string | null = null;
+  if (hasPhoto) {
+    proofPath = `${unit.id}/${bill.period}/${Date.now()}.jpg`;
+    const up = await db.storage.from('payment-proofs').upload(proofPath, photo, { contentType: photo.type });
+    if (up.error) return err('截圖上傳失敗，請稍後再試', 500);
+  }
+  const proofText = [last5 && `後五碼：${last5}`, text].filter(Boolean).join('\n') || null;
+  const ins = await db.from('payments').insert({ bill_id: bill.id, amount, proof_path: proofPath, proof_text: proofText });
+  if (ins.error) return err('儲存失敗，請稍後再試', 500);
+  await db.from('bills').update({ status: 'submitted' }).eq('id', bill.id).neq('status', 'paid');
+  await db.from('audit_log').insert({ actor: null, action: 'payment.submitted', target: bill.id, after: { amount, by_tenant: tenant.id } });
+  return Response.json({ ok: true, amount });
+}

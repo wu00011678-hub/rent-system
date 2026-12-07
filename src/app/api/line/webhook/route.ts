@@ -64,6 +64,20 @@ async function handle(ev: LineEvent) {
       await reply(ev.replyToken, [{ type: 'text', text: `請點下方連結上傳本月電表度數與照片（每月 1～9 日開放）：\nhttps://liff.line.me/${liffId}` }]);
       return;
     }
+    if (/合約|租約|到期/.test(text)) {
+      const { data: lease } = await db.from('leases').select('start_date, end_date, rent, renewal_status').eq('unit_id', me.unit_id).eq('status', 'active')
+        .order('end_date', { ascending: false }).limit(1).maybeSingle();
+      const roc = (d: string | null) => (d ? `${Number(d.slice(0, 4)) - 1911}/${d.slice(5, 7)}/${d.slice(8, 10)}` : '—');
+      const days = lease?.end_date ? Math.round((Date.parse(lease.end_date) - Date.parse(taipeiToday())) / 86_400_000) : null;
+      await reply(ev.replyToken, [{ type: 'text', text: lease
+        ? `【${label(me)}】我的合約\n租期：${roc(lease.start_date)}～${roc(lease.end_date)}${days != null && days >= 0 ? `（剩 ${days} 天）` : ''}\n月租金：${lease.rent.toLocaleString('zh-TW')} 元\n如需續約或退租，請聯絡管理員。`
+        : `【${label(me)}】查不到有效合約，請聯絡管理員。` }]);
+      return;
+    }
+    if (/聯絡管理員|找管理員|客服/.test(text)) {
+      await reply(ev.replyToken, [{ type: 'text', text: '已收到，請直接在這裡留言說明您的問題，管理員看到後會盡快回覆您。\n若是設備故障，請改用選單「設備報修」，處理進度會通知您。' }]);
+      return;
+    }
     if (/帳單|繳費|租金|多少/.test(text)) {
       const period = taipeiToday().slice(0, 7);
       const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).maybeSingle();

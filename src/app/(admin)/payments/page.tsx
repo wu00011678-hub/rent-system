@@ -1,0 +1,78 @@
+import { SubmitButton } from '@/app/SubmitButton';
+import { requireAdmin } from '@/lib/auth';
+import { money, rocPeriod, STATUS_LABEL } from '@/lib/format';
+import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { confirmPayment, rejectPayment } from './actions';
+
+type BillRow = {
+  id: string; period: string; total: number; paid_amount: number; status: string;
+  units: { room_no: string; buildings: { name: string }; tenants: { name: string; is_active: boolean }[] };
+  payments: { id: string; amount: number; proof_path: string | null; proof_text: string | null; submitted_at: string; confirmed_at: string | null }[];
+};
+
+/** 核對收款：先列「已回報待核對」，再列未繳／短繳（可直接登記現金或未回報的匯款）。 */
+export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+  await requireAdmin();
+  const sp = await searchParams;
+  const db = await createClient();
+  const { data } = await db.from('bills')
+    .select('id, period, total, paid_amount, status, units(room_no, buildings(name), tenants(name, is_active)), payments(id, amount, proof_path, proof_text, submitted_at, confirmed_at)')
+    .in('status', ['submitted', 'issued', 'partial']).order('period', { ascending: false });
+  const bills = (data ?? []) as unknown as BillRow[];
+  const paths = bills.flatMap((b) => b.payments.map((p) => p.proof_path)).filter((p): p is string => !!p);
+  const signed = new Map<string, string>();
+  if (paths.length) {
+    const { data: s } = await createAdminClient().storage.from('payment-proofs').createSignedUrls(paths, 600);
+    for (const x of s ?? []) if (x.path && x.signedUrl) signed.set(x.path, x.signedUrl);
+  }
+  const submitted = bills.filter((b) => b.status === 'submitted');
+  const unpaid = bills.filter((b) => b.status !== 'submitted');
+  const label = (b: BillRow) => `${b.units.buildings.name} ${b.units.room_no} ${b.units.tenants.filter((t) => t.is_active).map((t) => t.name).join('/')}`;
+
+  const card = (b: BillRow) => (
+    <li key={b.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3">
+      <div className="flex flex-wrap justify-between gap-2">
+        <b>{label(b)}</b>
+        <span>{rocPeriod(b.period)}・應繳 <b>{money(b.total)}</b>{b.paid_amount > 0 && `・已收 ${money(b.paid_amount)}`}・{STATUS_LABEL[b.status]}</span>
+      </div>
+      {b.payments.filter((p) => !p.confirmed_at).map((p) => (
+        <div key={p.id} className="rounded-lg bg-orange-50 p-2 text-sm">
+          租客回報 {money(p.amount)} 元（{p.submitted_at.slice(0, 10)}）
+          {p.proof_path && signed.get(p.proof_path) && <a href={signed.get(p.proof_path)} target="_blank" rel="noreferrer" className="ml-2 text-brand-600 underline">看截圖</a>}
+          {p.proof_text && <pre className="mt-1 whitespace-pre-wrap font-sans text-slate-600">{p.proof_text}</pre>}
+        </div>
+      ))}
+      <div className="flex flex-wrap items-end gap-2">
+        <form action={confirmPayment} className="flex items-end gap-2">
+          <input type="hidden" name="bill_id" value={b.id} />
+          <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">實收金額</span>
+            <input name="received" inputMode="numeric" required defaultValue={(b.payments.find((p) => !p.confirmed_at)?.amount ?? b.total - b.paid_amount)}
+              className="w-32 rounded-lg border border-slate-300 p-2 text-right" /></label>
+          <SubmitButton className="rounded-lg bg-emerald-600 px-4 py-2 font-bold text-white">已收款</SubmitButton>
+        </form>
+        {b.status === 'submitted' && (
+          <form action={rejectPayment}><input type="hidden" name="bill_id" value={b.id} />
+            <SubmitButton className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">證明有誤，退回</SubmitButton></form>
+        )}
+      </div>
+    </li>
+  );
+
+  return (
+    <div className="flex flex-col gap-4">
+      {sp.ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{sp.ok}</p>}
+      {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h2 className="mb-1 text-lg font-bold text-navy-800">待核對（{submitted.length}）</h2>
+        <p className="mb-3 text-sm text-slate-500">租客已上傳匯款證明。確認入帳後輸入實收金額，按「已收款」；金額不同時，差額會自動帶入下個月。</p>
+        {submitted.length ? <ul className="flex flex-col gap-3">{submitted.map(card)}</ul> : <p className="text-slate-500">目前沒有待核對的匯款。</p>}
+      </section>
+      <section className="rounded-2xl bg-white p-4 shadow-sm">
+        <h2 className="mb-1 text-lg font-bold text-navy-800">未繳／短繳（{unpaid.length}）</h2>
+        <p className="mb-3 text-sm text-slate-500">收到現金或沒有回報的匯款時，也可以在這裡直接登記。</p>
+        {unpaid.length ? <ul className="flex flex-col gap-3">{unpaid.map(card)}</ul> : <p className="text-slate-500">沒有未繳帳單。</p>}
+      </section>
+    </div>
+  );
+}
