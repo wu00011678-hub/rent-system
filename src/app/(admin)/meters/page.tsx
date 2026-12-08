@@ -5,7 +5,7 @@ import { latestByUnit } from '@/lib/meter';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PeriodPicker } from '../PeriodPicker';
-import { setReading } from './actions';
+import { setReadings } from './actions';
 
 function prevPeriod(p: string) {
   const [y, m] = p.split('-').map(Number) as [number, number];
@@ -41,48 +41,49 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
   return (
     <div className="flex flex-col gap-4">
       <PeriodPicker path="/meters" period={period} />
-      {sp.ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">已儲存。</p>}
+      {sp.ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{sp.ok === '0' ? '沒有變更。' : `已儲存 ${sp.ok} 間房的度數。`}</p>}
       {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
       <p className="rounded-xl bg-white p-3 text-sm text-slate-600">
         「上期度數」是計算 {rocPeriod(period)}電費的起點，應該是 {rocPeriod(last)}的電表度數。
-        {missingPrev > 0 && <b className="text-orange-700"> 目前有 {missingPrev} 間房沒有{rocPeriod(last)}的度數，系統暫時用更早的度數，請補登。</b>}
+        {missingPrev > 0 && <b className="text-orange-700"> 目前有 {missingPrev} 間房沒有{rocPeriod(last)}的度數，請在下面填入後按「儲存這一棟」。</b>}
+        {' '}直接修改框裡的數字即可更正；空白的房間不會變動。
       </p>
       {buildings.map((b) => {
         const rows = units.filter((u) => u.building_id === b.id && u.type === 'room').sort((x, y) => compareRoom(x.room_no, y.room_no));
         if (!rows.length) return null;
         return (
-          <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
-            <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{b.name}</h2>
+          <form key={b.id} action={setReadings} className="rounded-2xl bg-white p-3 shadow-sm">
+            <input type="hidden" name="period" value={last} /><input type="hidden" name="back" value={back} />
+            <div className="mb-2 flex items-center justify-between gap-2 px-1">
+              <h2 className="text-lg font-bold text-navy-800">{b.name}</h2>
+              <SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">儲存這一棟</SubmitButton>
+            </div>
             <ul className="divide-y divide-slate-100">
               {rows.map((u) => {
                 const prev = prevMap.get(u.id), now = thisMonth.get(u.id);
                 const stale = !prev || prev.period !== last;
                 const names = u.tenants.filter((t) => t.is_active).map((t) => t.name).join('/') || '（空房）';
+                const current = !stale && prev ? String(prev.reading) : '';
                 return (
                   <li key={u.id} className="flex flex-wrap items-center gap-3 py-3">
                     <div className="min-w-32 flex-1">
                       <div className="font-medium">{u.room_no} {names}</div>
-                      <div className={`text-sm ${stale ? 'text-orange-700' : 'text-slate-500'}`}>
-                        上期：{prev ? `${prev.reading}（${rocPeriod(prev.period)}）` : '無紀錄'}{stale && '・需補登'}
-                      </div>
+                      {stale && <div className="text-sm text-orange-700">尚無{rocPeriod(last)}度數{prev && `（最近一次：${prev.reading}，${rocPeriod(prev.period)}）`}</div>}
                       <div className="text-sm text-slate-500">
                         本月上傳：{now ? <>{now.reading}{prev && ` ・用電 ${now.reading - prev.reading} 度`}{now.flag === 'abnormal' && <span className="ml-1 text-red-600">用電異常</span>}
                           {now.photo_path && signed.get(now.photo_path) && <a href={signed.get(now.photo_path)} target="_blank" rel="noreferrer" className="ml-2 text-brand-600 underline">看照片</a>}</> : '尚未上傳'}
                       </div>
                     </div>
-                    <form action={setReading} className="flex items-end gap-2">
-                      <input type="hidden" name="unit_id" value={u.id} /><input type="hidden" name="back" value={back} />
-                      <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">月份</span>
-                        <input type="month" name="period" defaultValue={last} className="w-36 rounded-lg border border-slate-300 p-2" /></label>
-                      <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">度數</span>
-                        <input name="reading" inputMode="decimal" required className="w-24 rounded-lg border border-slate-300 p-2 text-center" /></label>
-                      <SubmitButton className="rounded-lg bg-navy-700 px-3 py-2 text-white">補登</SubmitButton>
-                    </form>
+                    <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">上期度數（{rocPeriod(last)}）</span>
+                      <input type="hidden" name={`o_${u.id}`} value={current} />
+                      <input name={`r_${u.id}`} inputMode="decimal" defaultValue={current} placeholder="填入度數"
+                        className={`w-32 rounded-lg border p-2 text-center ${stale ? 'border-orange-400 bg-orange-50' : 'border-slate-300'}`} /></label>
                   </li>
                 );
               })}
             </ul>
-          </section>
+            <div className="mt-2 flex justify-end"><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">儲存這一棟</SubmitButton></div>
+          </form>
         );
       })}
     </div>
