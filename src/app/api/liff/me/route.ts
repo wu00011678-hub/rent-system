@@ -5,7 +5,7 @@ import { dayOfMonth } from '@/core/dates';
 /** LIFF 首頁資料：房號、姓名、上期度數、本月帳單、上傳期間。 */
 export async function GET(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return Response.json({ error: 'not_bound' }, { status: 401 });
+  if (ctx instanceof Response) return ctx;
   const { db, unit, period, today } = ctx;
   const [prev, rate, window, { data: bill }] = await Promise.all([
     usablePreviousReading(db, unit.id, period).then((r) => r.usable),

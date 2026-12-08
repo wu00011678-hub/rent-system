@@ -12,16 +12,31 @@ export interface TenantContext {
   period: string; today: string;
 }
 
-/** LIFF API 共用：驗證 ID Token → 找出已綁定的在租租客與房間。失敗回傳 null。 */
-export async function tenantFromRequest(req: Request): Promise<TenantContext | null> {
+const AUTH_MSG = {
+  A1: '無法取得 LINE 身分，請關閉此頁後從選單重新開啟',
+  A2: '系統尚未設定 LINE Login Channel ID，請聯絡管理員',
+  A3: 'LINE 身分驗證失敗，請聯絡管理員',
+} as const;
+
+/** LIFF API 共用：驗證 ID Token → 找出已綁定的在租租客與房間。失敗回傳 401 Response（含原因代碼）。 */
+export async function tenantFromRequest(req: Request): Promise<TenantContext | Response> {
   const auth = req.headers.get('authorization');
-  const userId = await verifyLiffIdToken(auth?.startsWith('Bearer ') ? auth.slice(7) : null);
-  if (!userId) return null;
+  const v = await verifyLiffIdToken(auth?.startsWith('Bearer ') ? auth.slice(7) : null);
+  if (!v.ok) {
+    console.warn('[liff-auth]', v.code, v.detail ?? '');
+    return Response.json({ error: `${AUTH_MSG[v.code]}（代碼 ${v.code}${v.detail ? '：' + v.detail : ''}）`, code: v.code }, { status: 401 });
+  }
+  const userId = v.userId;
   const db = createAdminClient();
-  const { data } = await db.from('tenants')
+  const { data: rows, error } = await db.from('tenants')
     .select('id, name, unit_id, units(id, room_no, type, base_rent, buildings(name, bank_name, bank_code, bank_account, bank_account_holder))')
-    .eq('line_user_id', userId).eq('is_active', true).maybeSingle();
-  if (!data) return null;
+    .eq('line_user_id', userId).eq('is_active', true).limit(1);
+  if (error) return Response.json({ error: '系統忙碌，請稍後再試（代碼 A5）', code: 'A5' }, { status: 500 });
+  const data = rows?.[0];
+  if (!data) {
+    console.warn('[liff-auth] A4 not bound', userId.slice(-6));
+    return Response.json({ error: `這個 LINE 帳號尚未綁定，請先在聊天室傳送綁定文字（例如：仁和路3A5011）完成綁定（代碼 A4・${userId.slice(-6)}）`, code: 'A4' }, { status: 401 });
+  }
   const u = data.units as unknown as Omit<TenantContext['unit'], 'building'> & { buildings: TenantContext['unit']['building'] };
   const today = taipeiToday();
   return {

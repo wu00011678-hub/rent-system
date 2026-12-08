@@ -26,7 +26,7 @@ export default function PaymentPage() {
   useEffect(() => {
     if (liff.status !== 'ready') return;
     liffFetch<Data>(liff.idToken, '/api/liff/payment').then((r) => {
-      if (!r.ok) return setLoadErr(r.status === 401 ? '請先在聊天室傳送綁定文字完成綁定' : r.data.error ?? '載入失敗');
+      if (!r.ok) return setLoadErr(r.data.error ?? '載入失敗');
       setD(r.data);
       if (r.data.bill) setAmount(String(r.data.bill.total - r.data.bill.paid_amount));
     });

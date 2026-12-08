@@ -22,7 +22,7 @@ export default function RepairPage() {
 
   useEffect(() => {
     if (liff.status !== 'ready') return;
-    liffFetch<Data>(liff.idToken, '/api/liff/repair').then((r) => (r.ok ? setD(r.data) : setLoadErr(r.status === 401 ? '請先在聊天室傳送綁定文字完成綁定' : r.data.error ?? '載入失敗')));
+    liffFetch<Data>(liff.idToken, '/api/liff/repair').then((r) => (r.ok ? setD(r.data) : setLoadErr(r.data.error ?? '載入失敗')));
   }, [liff]);
 
   async function submit(e: React.FormEvent) {

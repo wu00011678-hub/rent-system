@@ -14,7 +14,7 @@ const err = (message: string, status = 400) => Response.json({ error: message },
  */
 export async function POST(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  if (ctx instanceof Response) return ctx;
   const { db, unit, period, today, tenant } = ctx;
   if (unit.type === 'shop') return err('店面沒有電費，水表請於 6、12 月上傳');
 

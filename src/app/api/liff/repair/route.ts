@@ -7,7 +7,7 @@ const err = (message: string, status = 400) => Response.json({ error: message },
 /** 報修頁資料：房號與這間房的報修紀錄。 */
 export async function GET(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  if (ctx instanceof Response) return ctx;
   const { data: history } = await ctx.db.from('repairs').select('id, category, description, status, urgent, created_at, admin_note')
     .eq('unit_id', ctx.unit.id).order('created_at', { ascending: false }).limit(10);
   return Response.json({ building: ctx.unit.building.name, roomNo: ctx.unit.room_no, name: ctx.tenant.name, history: history ?? [] });
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 /** 新增報修（規格 4.6）：類別、描述、照片（最多 3 張）、是否緊急。 */
 export async function POST(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  if (ctx instanceof Response) return ctx;
   const { db, unit, tenant } = ctx;
   const form = await req.formData();
   const category = String(form.get('category') ?? '');

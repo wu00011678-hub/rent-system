@@ -6,7 +6,7 @@ const err = (message: string, status = 400) => Response.json({ error: message },
 /** 匯款證明頁資料：本月帳單（含金額與狀態）與該棟收款帳戶。 */
 export async function GET(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  if (ctx instanceof Response) return ctx;
   const { db, unit, period } = ctx;
   // 本月帳單；若本月尚未出帳，取最近一張未繳清的
   const { data: bills } = await db.from('bills').select('id, period, total, paid_amount, status').eq('unit_id', unit.id)
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   const ctx = await tenantFromRequest(req);
-  if (!ctx) return err('請先在 LINE 完成身分綁定', 401);
+  if (ctx instanceof Response) return ctx;
   const { db, unit, tenant } = ctx;
   const form = await req.formData();
   const billId = String(form.get('bill_id') ?? '');

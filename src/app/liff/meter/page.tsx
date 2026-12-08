@@ -26,7 +26,10 @@ export default function MeterPage() {
   useEffect(() => {
     if (liff.status !== 'ready') return;
     fetch('/api/liff/me', { headers: { Authorization: `Bearer ${liff.idToken}` } })
-      .then(async (r) => (r.ok ? setMe(await r.json()) : setLoadErr(r.status === 401 ? '請先在聊天室傳送綁定文字（例如：仁和路3A5011）完成綁定' : '載入失敗，請稍後再試')))
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) setMe(j); else setLoadErr(j.error ?? '載入失敗，請稍後再試');
+      })
       .catch(() => setLoadErr('網路連線失敗，請稍後再試'));
   }, [liff]);
 
