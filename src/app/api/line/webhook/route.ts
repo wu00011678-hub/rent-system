@@ -4,6 +4,7 @@ import { reply } from '@/lib/line/client';
 import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/binding';
 import { taipeiToday } from '@/core/dates';
 import type { Building, Tenant, Unit } from '@/core/types';
+import { buildDigest } from '@/lib/digest';
 import { billText, bindSuccessText, boundHelpText, LOCKED_TEXT, welcomeText, type BankInfo } from '@/lib/line/messages';
 
 export const maxDuration = 20;
@@ -53,6 +54,9 @@ async function handle(ev: LineEvent) {
   }
   if (ev.type !== 'message' || ev.message?.type !== 'text' || !ev.replyToken) return;
   const text = ev.message.text ?? '';
+
+  // 管理員：綁定碼與查詢摘要（回覆不計推播額度）
+  if (await handleAdmin(db, userId, text.normalize('NFKC').trim(), ev.replyToken)) return;
 
   // 已綁定：查帳單或顯示說明
   const { data: me } = await db.from('tenants')
@@ -162,4 +166,30 @@ async function handleRenewal(db: ReturnType<typeof createAdminClient>, userId: s
   await reply(replyToken, [{ type: 'text', text: choice === 'renewing'
     ? '已收到：您要續約。管理員會再與您確認日期並辦理簽約。'
     : '已收到：您不續租。請於到期前與管理員約定退租點交時間。如改變心意，請聯絡管理員。' }]);
+}
+
+/** 管理員綁定（後台「設定」產生 6 碼，15 分鐘內有效）與「摘要」查詢。有處理回傳 true。 */
+async function handleAdmin(db: ReturnType<typeof createAdminClient>, userId: string, text: string, replyToken: string): Promise<boolean> {
+  const m = /^管理員綁定\s*(\d{6})$/.exec(text);
+  if (m) {
+    const { data: admin } = await db.from('admins').select('id, email, line_bind_expires').eq('line_bind_code', m[1]).maybeSingle();
+    if (!admin || !admin.line_bind_expires || Date.parse(admin.line_bind_expires) < Date.now()) {
+      await reply(replyToken, [{ type: 'text', text: '綁定碼錯誤或已過期，請到後台「設定」重新產生。' }]);
+      return true;
+    }
+    await db.from('admins').update({ line_user_id: null }).eq('line_user_id', userId); // 同一個 LINE 只綁一位管理員
+    const { error } = await db.from('admins').update({ line_user_id: userId, line_bind_code: null, line_bind_expires: null }).eq('id', admin.id);
+    if (error) { await reply(replyToken, [{ type: 'text', text: '綁定失敗，請稍後再試。' }]); return true; }
+    await db.from('audit_log').insert({ actor: admin.id, action: 'admin.line_bound', target: admin.id, after: { line_user_id: userId } });
+    await reply(replyToken, [{ type: 'text', text: '管理員通知綁定成功！\n・每天晚上 8 點會收到管理摘要（沒有事項時不發送）\n・租客回報「緊急」報修會立即通知您\n・隨時傳「摘要」可查看目前待處理事項' }]);
+    return true;
+  }
+  if (/^(摘要|管理摘要|今日摘要)$/.test(text)) {
+    const { data: admin } = await db.from('admins').select('id').eq('line_user_id', userId).maybeSingle();
+    if (!admin) return false;
+    const d = await buildDigest(db, new Date(Date.now() - 24 * 3600_000));
+    await reply(replyToken, [{ type: 'text', text: d.text }]);
+    return true;
+  }
+  return false;
 }

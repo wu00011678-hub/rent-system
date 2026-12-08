@@ -1,3 +1,4 @@
+import { notifyUrgentRepair } from '@/lib/digest';
 import { tenantFromRequest } from '@/lib/tenant-context';
 
 export const maxDuration = 30;
@@ -37,5 +38,6 @@ export async function POST(req: Request) {
   const { data, error } = await db.from('repairs').insert({ unit_id: unit.id, category, description, photo_paths: paths, urgent }).select('id').single();
   if (error) return err('儲存失敗，請稍後再試', 500);
   await db.from('audit_log').insert({ actor: null, action: 'repair.created', target: data.id, after: { category, urgent, by_tenant: tenant.id } });
+  if (urgent) await notifyUrgentRepair(db, { place: `${unit.building.name} ${unit.room_no}`, tenant: tenant.name, category, description });
   return Response.json({ ok: true, urgent });
 }

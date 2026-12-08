@@ -3,6 +3,15 @@ import { requireAdmin } from '@/lib/auth';
 import { getUnits } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { setInitialWaterReading, updateSetting } from '../actions';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createAdminBindCode, sendDigestNow, unbindAdminLine } from './line-actions';
+
+const OK_TEXT: Record<string, string> = {
+  unbound: '已解除管理員 LINE 綁定。',
+  digest: '已發送摘要到您的 LINE。',
+  digest_dup: '今天已經發送過摘要，不再重複發送。可在聊天室傳「摘要」查看。',
+  digest_empty: '目前沒有需要處理的事項，所以沒有發送。可在聊天室傳「摘要」查看。',
+};
 
 const LABELS: [string, string, string][] = [
   ['electric_rate', '電費單價（元／度）', '5'],
@@ -17,8 +26,11 @@ const LABELS: [string, string, string][] = [
 
 const show = (v: unknown) => (v == null ? '' : Array.isArray(v) ? v.join(',') : String(v));
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
+  const sp = await searchParams;
   const me = await requireAdmin();
+  const { data: line } = await createAdminClient().from('admins').select('line_user_id, line_bind_code, line_bind_expires').eq('id', me.id).maybeSingle();
+  const codeValid = !!line?.line_bind_code && !!line.line_bind_expires && Date.parse(line.line_bind_expires) > Date.now();
   const owner = me.role === 'owner';
   const db = await createClient();
   const [{ data: settings }, units, { data: water }] = await Promise.all([
@@ -31,6 +43,28 @@ export default async function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      {sp.ok && OK_TEXT[sp.ok] && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{OK_TEXT[sp.ok]}</p>}
+      {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
+      <section id="line" className="rounded-2xl bg-white p-4 shadow-sm">
+        <h2 className="mb-1 text-lg font-bold text-navy-800">管理員 LINE 通知</h2>
+        <p className="mb-3 text-sm text-slate-500">每天晚上 8 點收到管理摘要（沒有事項時不發送）；租客回報緊急報修時立即通知。</p>
+        {line?.line_user_id ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800">✓ 已綁定</span>
+            <form action={sendDigestNow}><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">現在發一次摘要</SubmitButton></form>
+            <form action={unbindAdminLine}><SubmitButton className="rounded-lg border border-slate-300 px-4 py-2">解除綁定</SubmitButton></form>
+            <p className="w-full text-sm text-slate-500">也可以隨時在官方帳號聊天室傳「摘要」查看（不佔推播額度）。</p>
+          </div>
+        ) : codeValid ? (
+          <div className="rounded-xl bg-orange-50 p-4">
+            <p className="text-sm text-slate-600">請在 15 分鐘內，用您的 LINE 到「租屋管理小幫手」聊天室傳送：</p>
+            <p className="my-2 select-all text-2xl font-bold tracking-wider text-navy-800">管理員綁定 {line!.line_bind_code}</p>
+            <p className="text-sm text-slate-600">收到「管理員通知綁定成功」後，重新整理此頁即可。</p>
+          </div>
+        ) : (
+          <form action={createAdminBindCode}><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">產生綁定碼</SubmitButton></form>
+        )}
+      </section>
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-3 text-lg font-bold text-navy-800">營運參數</h2>
         {!owner && <p className="mb-3 text-sm text-orange-700">只有擁有者可以修改。</p>}
