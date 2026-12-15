@@ -6,15 +6,16 @@ import type { LeaseRow, TenantRow } from '@/lib/data';
 import { money, rocDate } from '@/lib/format';
 import { setPhoneLast4, setPrimaryContact, unbindLine } from '../../actions';
 import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateLease, updateTenant } from '../actions';
+import { RenewalSection } from './RenewalSection';
 
 const input = 'rounded-lg border border-slate-300 p-3';
 const btn = 'rounded-xl bg-navy-700 px-4 py-3 font-medium text-white';
 const card = 'rounded-2xl bg-white p-4 shadow-sm';
 
 /** 房間管理：租客資料、退租、新入住、合約（含歷史）。 */
-export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
+export default async function UnitPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; sent?: string }> }) {
   const { id } = await params;
-  const { ok, err } = await searchParams;
+  const { ok, err, sent } = await searchParams;
   const db = await createClient();
   const { data: unit } = await db.from('units')
     .select('*, buildings(name), tenants(*), leases(id, unit_id, start_date, end_date, rent, deposit, note, status, renewal_status)')
@@ -25,6 +26,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const leases = (unit.leases as (LeaseRow & { rent: number; deposit: number | null; note: string | null })[])
     .sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? ''));
   const current = leases.find((l) => l.status === 'active');
+  const upcoming = leases.find((l) => l.status === 'upcoming');
   const title = `${(unit.buildings as { name: string }).name} ${unit.room_no}`;
 
   return (
@@ -36,7 +38,8 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
       <h1 className="text-2xl font-bold text-navy-800">{title}</h1>
       {err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{err}</p>}
       {active.length > 2 && <p className="rounded-lg bg-orange-50 p-3 text-orange-800">這間房目前有 {active.length} 位在租租客，超過上限 2 位。若是測試時多加的，請對多餘的人按「辦理退租」。</p>}
-      {ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">已儲存。</p>}
+      {ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{
+        ok === 'renewal' ? `續約書已送出，LINE 已通知 ${sent ?? 0} 位租客。` : ok === 'remind' ? `已再次通知 ${sent ?? 0} 位租客。` : '已儲存。'}</p>}
 
       {/* 目前租客 */}
       <section className={card}>
@@ -123,6 +126,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <div className="md:col-span-3"><SubmitButton className={btn}>儲存更正</SubmitButton></div>
           </form>
         ) : <p className="mb-4 text-slate-500">目前沒有有效合約。</p>}
+        {upcoming && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800">已簽好續約：{rocDate(upcoming.start_date)}～{rocDate(upcoming.end_date)}・月租 {money(upcoming.rent)} 元，開始日當天自動生效。</p>}
         <details className="rounded-lg bg-navy-50 p-3" open={!current}>
           <summary className="cursor-pointer font-medium text-navy-700">建立新合約（新租客入住或續約）</summary>
           <form action={addLease} className="mt-3 grid gap-3 md:grid-cols-3">
@@ -136,17 +140,20 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <div className="md:col-span-3"><SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">建立合約</SubmitButton></div>
           </form>
         </details>
-        {leases.filter((l) => l.status !== 'active').length > 0 && (
+        {leases.filter((l) => l.status === 'ended' || l.status === 'terminated').length > 0 && (
           <div className="mt-4">
             <h3 className="mb-2 text-sm font-medium text-slate-500">合約歷史</h3>
             <ul className="flex flex-col gap-1 text-sm">
-              {leases.filter((l) => l.status !== 'active').map((l) => (
+              {leases.filter((l) => l.status === 'ended' || l.status === 'terminated').map((l) => (
                 <li key={l.id} className="text-slate-600">{rocDate(l.start_date)}～{rocDate(l.end_date)}・{money(l.rent)} 元・{l.status === 'ended' ? '已結束' : '提前終止'}</li>
               ))}
             </ul>
           </div>
         )}
       </section>
+
+      <RenewalSection unitId={id} hasLease={!!current} hasUpcoming={!!upcoming} currentEnd={current?.end_date ?? null}
+        currentRent={current?.rent ?? unit.base_rent} currentDeposit={current?.deposit ?? null} tenants={active} />
 
       {/* 已退租 */}
       {former.length > 0 && (

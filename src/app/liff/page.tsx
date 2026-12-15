@@ -15,6 +15,7 @@ export default function LiffHome() {
     { href: '/liff/meter', label: '上傳電表', sub: '每月 1～9 日' },
     { href: '/liff/payment', label: '上傳匯款證明', sub: '截圖或貼上網銀文字' },
     { href: '/liff/repair', label: '設備報修', sub: '水電、冷氣、熱水器…' },
+    { href: '/liff/renew', label: '續約書', sub: '閱讀與簽署續約書' },
   ];
   return (
     <Shell>

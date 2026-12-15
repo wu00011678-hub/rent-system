@@ -50,6 +50,8 @@ export async function moveOutTenant(form: FormData) {
   const { data: remaining } = await db.from('tenants').select('id, is_primary_contact').eq('unit_id', unitId).eq('is_active', true);
   if (!remaining?.length) {
     await db.from('leases').update({ status: 'ended' }).eq('unit_id', unitId).eq('status', 'active');
+    await db.from('leases').update({ status: 'terminated' }).eq('unit_id', unitId).eq('status', 'upcoming'); // 已簽好但未開始的續約
+    await createAdminClient().from('lease_renewals').update({ status: 'cancelled' }).eq('unit_id', unitId).eq('status', 'sent');
     await db.from('units').update({ status: 'vacant' }).eq('id', unitId);
   } else if (!remaining.some((t) => t.is_primary_contact)) {
     await db.from('tenants').update({ is_primary_contact: true }).eq('id', remaining[0]!.id); // 自動遞補主要聯絡人

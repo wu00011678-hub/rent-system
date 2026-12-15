@@ -7,6 +7,7 @@ import { gateByQuota } from '@/core/quota';
 import { taipeiToday } from '@/core/dates';
 import { prevPeriodOf } from '@/lib/meter';
 import type { Bill, Lease, Tenant } from '@/core/types';
+import { activateUpcomingLeases } from '@/lib/renewal';
 
 
 export type DailyResult = Awaited<ReturnType<typeof runDaily>>;
@@ -31,6 +32,11 @@ export async function runDaily(dry: boolean) {
   const leaseDays = (settings.get('lease_alert_days') as [number, number]) ?? [45, 30];
   const waterMonths = (settings.get('water_reading_months') as number[]) ?? [6, 12];
   const cap = Number(settings.get('line_push_monthly_cap') ?? 200), lowCap = Number(settings.get('low_priority_cap') ?? 100);
+
+  // ── 0. 線上續約：開始日已到的新合約轉為生效 ──
+  const leasesActivated = await activateUpcomingLeases(db, today, dry);
+  const { data: upcoming } = await db.from('leases').select('unit_id').eq('status', 'upcoming');
+  const renewedUnits = new Set((upcoming ?? []).map((l) => l.unit_id)); // 已簽好續約：不再發到期提醒
 
   // ── 資料 ──
   const units = must(await db.from('units').select('id, building_id, room_no, type, base_rent, status, buildings(name, bank_name, bank_code, bank_account, bank_account_holder)'), 'units') as unknown as
@@ -66,7 +72,7 @@ export async function runDaily(dry: boolean) {
   // ── 2. 規劃提醒 ──
   const tenants: Tenant[] = tRows.map((t) => ({ id: t.id, unitId: t.unit_id, name: t.name, phoneLast4: t.phone_last4, lineUserId: t.line_user_id, lineStatus: t.line_status, isPrimaryContact: t.is_primary_contact, isActive: t.is_active }));
   const bills: Bill[] = bRows.map((b) => ({ id: b.id, unitId: b.unit_id, period: b.period, total: b.total, status: b.status, hasElectricity: b.status !== 'draft' || unitById.get(b.unit_id)?.type === 'shop', remindersPaused: b.reminders_paused }));
-  const leases: Lease[] = lRows.filter((l) => l.end_date).map((l) => ({ id: l.id, unitId: l.unit_id, endDate: l.end_date!, renewalStatus: l.renewal_status, status: l.status }));
+  const leases: Lease[] = lRows.filter((l) => l.end_date && !renewedUnits.has(l.unit_id)).map((l) => ({ id: l.id, unitId: l.unit_id, endDate: l.end_date!, renewalStatus: l.renewal_status, status: l.status }));
   const noBank = new Set(units.filter((u) => !u.buildings.bank_account).map((u) => u.id));
   const shopIds = units.filter((u) => u.type === 'shop' && occupied.has(u.id)).map((u) => u.id);
   const { data: waterUp } = await db.from('meter_readings').select('unit_id').eq('meter_type', 'water').eq('period', period);
@@ -101,7 +107,7 @@ export async function runDaily(dry: boolean) {
     return { kind: m.kind, target: m.tenantId, bill_id: m.billId ?? null, lease_id: m.leaseId ?? null, scheduled_for: today, priority, status };
   };
   const monthLabel = `${Number(period.slice(5))} 月`;
-  const result = { today, dry, billsCreated, planned: planned.length, merged: merged.length, sent: 0, failed: 0, deferred: gated.deferred.length,
+  const result = { today, dry, billsCreated, leasesActivated, planned: planned.length, merged: merged.length, sent: 0, failed: 0, deferred: gated.deferred.length,
     skipped: [...rent.skipped, ...lease.skipped, ...water.skipped], used, warn70: gated.warn70 };
   const buildMessage = (m: (typeof merged)[number]) => {
     const first = byKey.get(m.keys[0]!)!;

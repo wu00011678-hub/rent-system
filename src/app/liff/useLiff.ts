@@ -5,7 +5,7 @@ type State = { status: 'loading' } | { status: 'error'; message: string } | { st
 
 let initPromise: Promise<string | null> | null = null;
 
-const LIFF_PAGES = ['meter', 'payment', 'repair'];
+const LIFF_PAGES = ['meter', 'payment', 'repair', 'renew'];
 
 /** liff.line.me/{id}/payment 會帶 ?liff.state=/payment 開啟 Endpoint；找出應前往的頁面（不論 Endpoint 設成 /liff 或 /liff/meter）。 */
 function targetFromState(): string | null {
