@@ -46,12 +46,12 @@ export async function RenewalSection(p: Props) {
   return (
     <section id="renewal" className={card}>
       <h2 className="mb-1 text-lg font-bold text-navy-800">線上續約</h2>
-      <p className="mb-3 text-sm text-slate-500">契約條文照北成路紙本合約與特約條款。您先簽名送出，租客在 LINE 收到續約書，3 天審閱期後簽名。雙方都簽完，系統自動產生 PDF 傳給雙方，並建立新合約。</p>
+      <p className="mb-3 text-sm text-slate-500">契約條文照北成路紙本合約與特約條款。您先簽名送出，租客在 LINE 收到續約書，看完後填資料並簽名。雙方都簽完，系統自動產生 PDF 傳給雙方，並建立新合約。</p>
 
       {open && (
         <div className="mb-4 flex flex-col gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3">
           <div className="font-medium text-orange-900">等待租客簽名・{rocDate(open.start_date)}～{rocDate(open.end_date)}・月租 {money(open.rent)} 元</div>
-          <div className="text-sm text-orange-900">送出：{taipeiStamp(open.sent_at)}｜審閱期滿：{rocDate(open.review_until)}（當天起可簽）</div>
+          <div className="text-sm text-orange-900">送出：{taipeiStamp(open.sent_at)}{open.review_until > today && `｜審閱期滿：${rocDate(open.review_until)}（當天起可簽）`}</div>
           <ul className="flex flex-col gap-1 text-sm">
             {open.lease_renewal_signers.map((s) => {
               const t = p.tenants.find((x) => x.id === s.tenant_id);

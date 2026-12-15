@@ -1,7 +1,10 @@
 /** 線上續約：日期計算與簽名檢查。契約全文見 lease-template.ts。純函式，方便測試。 */
 
-/** 審閱期天數（內政部住宅租賃契約範本：至少三日）。 */
-export const REVIEW_DAYS = 3;
+/**
+ * 審閱期天數。內政部範本為至少三日；Carl 於 2026-12-15 決定續約不設審閱期（收到即可簽），設 0。
+ * 要恢復時改成 3：契約第四十六條、LINE 通知、簽名頁會自動帶出審閱期。
+ */
+export const REVIEW_DAYS: number = 0;
 
 export function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);

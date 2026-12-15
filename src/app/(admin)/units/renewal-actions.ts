@@ -16,7 +16,7 @@ const fail = (unitId: string, msg: string): never => back(unitId, `err=${encodeU
 
 /**
  * 建立線上續約書：甲方（管理員）先簽名 → 存全文快照與指紋 → LINE 通知所有在租租客。
- * 審閱期 3 日，期滿當天起租客可簽。
+ * 審閱期依 REVIEW_DAYS（目前 0＝收到即可簽）。
  */
 export async function createRenewal(form: FormData) {
   const me = await requireAdmin();
@@ -54,6 +54,7 @@ export async function createRenewal(form: FormData) {
 
   const today = taipeiToday();
   const reviewUntil = addDays(today, REVIEW_DAYS);
+  const bodyReview = REVIEW_DAYS > 0 ? reviewUntil : null;
   const place = `${building!.name} ${unit!.room_no}`;
   // 押金沒變＝沿用原約已交付的押金，交付日寫原約開始日；有調整則寫續約開始日
   const sameDeposit = deposit == null || deposit === old!.deposit;
@@ -61,7 +62,7 @@ export async function createRenewal(form: FormData) {
     landlordName: landlord, tenantNames: tenants!.map((t) => t.name), address: building!.address!, roomNo: unit!.room_no,
     isShop: unit!.type === 'shop', start, end, rent, dueDay: Number(due?.value ?? 10),
     deposit: deposit ?? old!.deposit, depositPaidBy: sameDeposit ? old!.start_date : start,
-    handover, sentOn: today, reviewUntil,
+    handover, sentOn: today, reviewUntil: bodyReview,
   });
 
   const id = randomUUID();

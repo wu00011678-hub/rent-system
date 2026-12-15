@@ -96,7 +96,7 @@ export default function RenewPage() {
       )}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && r.locked && <Notice tone="error">手機後四碼輸入錯誤太多次，已暫停簽名，請聯絡管理員。</Notice>}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && !r.locked && inReview && (
-        <Notice tone="warn">依規定有 3 天審閱期，請先詳細閱讀。<b>{md(r.reviewUntil)} 起</b>可以再從同一個連結回來簽名。有問題請直接問管理員。</Notice>
+        <Notice tone="warn">有審閱期，請先詳細閱讀。<b>{md(r.reviewUntil)} 起</b>可以再從同一個連結回來簽名。有問題請直接問管理員。</Notice>
       )}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && !r.locked && !inReview && (
         <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">

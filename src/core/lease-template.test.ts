@@ -44,7 +44,7 @@ describe('續約契約全文（照紙本條文）', () => {
     expect(new Set(nums).size).toBe(46);
     expect(b).toContain('乙方確認已詳細閱讀本契約全部條文、特約條款及點交附件');
     expect(b).toContain('第四十六條：本契約為續約，甲、乙、丙方同意依電子簽章法以電子方式簽署');
-    expect(b).toContain('至民國115年12月18日');
+    expect(b).toContain('至民國115年12月18日'); // 有設審閱期時
   });
   it('共同承租人為丙方、二人居住；店面勾營業', () => {
     const c = contractBody({ ...base, tenantNames: ['陳小華', '林美玲'], isShop: true });

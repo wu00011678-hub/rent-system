@@ -62,7 +62,7 @@ async function pushText(to: string, text: string) {
   } catch (e) { console.error('renewal push failed', e); return false; }
 }
 
-/** 通知租客：續約書已送出，審閱期滿可簽名。回傳成功推播的人數。 */
+/** 通知租客：續約書已送出（有審閱期時註明可簽日）。回傳成功推播的人數。 */
 export async function notifySigners(db: SupabaseClient, renewal: Pick<RenewalRow, 'id' | 'unit_id' | 'review_until'>, place: string, onlyUnsigned = true) {
   const { data: signers } = await db.from('lease_renewal_signers').select('tenant_id, signed_at').eq('renewal_id', renewal.id);
   const ids = (signers ?? []).filter((s) => !onlyUnsigned || !s.signed_at).map((s) => s.tenant_id);
@@ -72,7 +72,9 @@ export async function notifySigners(db: SupabaseClient, renewal: Pick<RenewalRow
   const text = [
     `【${place}】續約書已送達`,
     '請點下方連結閱讀續約書內容。',
-    `依規定有 3 天審閱期，${Number(until.slice(5, 7))}/${Number(until.slice(8, 10))} 起可以在同一個連結簽名。`,
+    until > taipeiToday()
+      ? `有 3 天審閱期，${Number(until.slice(5, 7))}/${Number(until.slice(8, 10))} 起可以在同一個連結簽名。`
+      : '請詳細看完全部內容，確認沒有問題後在同一頁簽名。',
     '',
     signUrl(),
   ].join('\n');
