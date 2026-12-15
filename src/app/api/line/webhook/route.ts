@@ -68,6 +68,10 @@ async function handle(ev: LineEvent) {
       await reply(ev.replyToken, [{ type: 'text', text: `請點下方連結上傳本月電表度數與照片（每月 1～9 日開放）：\nhttps://liff.line.me/${liffId}` }]);
       return;
     }
+    if (/續約書|簽約|簽名/.test(text) && liffId) {
+      await reply(ev.replyToken, [{ type: 'text', text: `請點下方連結閱讀或簽署續約書：\nhttps://liff.line.me/${liffId}/renew` }]);
+      return;
+    }
     if (/合約|租約|到期/.test(text)) {
       const { data: lease } = await db.from('leases').select('start_date, end_date, rent, renewal_status').eq('unit_id', me.unit_id).eq('status', 'active')
         .order('end_date', { ascending: false }).limit(1).maybeSingle();
