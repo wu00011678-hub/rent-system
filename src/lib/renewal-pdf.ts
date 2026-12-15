@@ -13,6 +13,7 @@ export interface PdfSigner {
   signedAt: string;        // 台北時間文字
   signature: Uint8Array;   // PNG
   evidence: string[];      // 簽署紀錄（身分驗證方式、IP、裝置…）
+  details?: string[];      // 立契約人資料：身分證號碼、電話、住址、緊急聯絡人
 }
 
 export interface RenewalPdfInput {
@@ -21,12 +22,13 @@ export interface RenewalPdfInput {
   bodySha256: string;
   signers: PdfSigner[];
   generatedAt: string;
+  signedDate?: string;     // 「中華民國115年12月18日」
 }
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 56;
 /** 版面上固定文字（子集化時一定要包含）。 */
-const LABELS = '立契約人簽署時間電子紀錄文件編號續約書全文指紋說明雙方時系統均比對上列確認內容與本完全相同產生第頁、，。：（）／・';
+const LABELS = '立契約人簽名：簽署時間電子紀錄文件編號續約書全文指紋說明雙方時系統均比對上列確認內容與本完全相同產生第頁、，。：（）／・';
 const INK = rgb(0.1, 0.12, 0.2), NAVY = rgb(0.12, 0.2, 0.42), GREY = rgb(0.4, 0.42, 0.48);
 
 /** 依實際字寬斷行（中文可在任意字之間斷行）。 */
@@ -49,7 +51,7 @@ export async function buildRenewalPdf(input: RenewalPdfInput): Promise<Uint8Arra
   doc.registerFontkit(fontkit);
   // pdf-lib 內建的子集化會讓中文字消失，改用 HarfBuzz 先裁出用到的字再完整嵌入
   const used = new Set(Array.from(LABELS + input.body + input.renewalId + input.bodySha256 + input.generatedAt +
-    input.signers.map((s) => s.role + s.name + s.signedAt + s.evidence.join('')).join('')));
+    input.signers.map((s) => s.role + s.name + s.signedAt + s.evidence.join('') + (s.details ?? []).join('')).join('') + (input.signedDate ?? '')));
   for (let c = 0x20; c < 0x7f; c++) used.add(String.fromCharCode(c));
   const ttf = await subsetFont(await readFile(FONT_PATH), [...used].join(''), { targetFormat: 'truetype' });
   const font = await doc.embedFont(ttf, { subset: false, features: { locl: false, frac: false, numr: false, dnom: false } });
@@ -95,7 +97,7 @@ export async function buildRenewalPdf(input: RenewalPdfInput): Promise<Uint8Arra
     y -= 3;
   });
 
-  // 簽名欄
+  // 簽名欄（立契約人資料照紙本：身分證號碼、電話、住址、緊急聯絡人）
   y -= 16;
   ensure(30);
   page.drawText('立契約人', { x: M, y: y - 14, size: 14, font, color: INK });
@@ -104,14 +106,21 @@ export async function buildRenewalPdf(input: RenewalPdfInput): Promise<Uint8Arra
   for (const s of input.signers) images.push(await doc.embedPng(s.signature));
   input.signers.forEach((s, i) => {
     const img = images[i]!;
+    const details = s.details ?? [];
+    const textH = 18 + details.length * 15 + 16;
     const h = 60, w = Math.min(200, (img.width / img.height) * h);
-    ensure(h + 30);
-    page.drawText(`${s.role}：${s.name}`, { x: M, y: y - 12, size: 12, font, color: INK });
-    page.drawText(`簽署時間：${s.signedAt}`, { x: M, y: y - 30, size: 10, font, color: GREY });
-    page.drawImage(img, { x: M + 260, y: y - h + 6, width: w, height: h });
-    page.drawLine({ start: { x: M + 250, y: y - h + 4 }, end: { x: A4.w - M, y: y - h + 4 }, thickness: 0.5, color: GREY });
-    y -= h + 22;
+    const blockH = Math.max(h + 8, textH);
+    ensure(blockH + 16);
+    let ty = y;
+    page.drawText(`${s.role}：${s.name}`, { x: M, y: ty - 12, size: 12, font, color: INK }); ty -= 18;
+    for (const d of details) { page.drawText(d, { x: M + 10, y: ty - 10, size: 10, font, color: INK }); ty -= 15; }
+    page.drawText(`簽署時間：${s.signedAt}`, { x: M + 10, y: ty - 10, size: 9, font, color: GREY });
+    page.drawText('簽名：', { x: M + 270, y: y - 24, size: 10, font, color: GREY });
+    page.drawImage(img, { x: M + 300, y: y - h - 4, width: w, height: h });
+    page.drawLine({ start: { x: M + 300, y: y - h - 6 }, end: { x: A4.w - M, y: y - h - 6 }, thickness: 0.5, color: GREY });
+    y -= blockH + 16;
   });
+  if (input.signedDate) { ensure(24); text(input.signedDate, 12, INK); }
 
   // 簽署紀錄（稽核軌跡）
   y -= 10;

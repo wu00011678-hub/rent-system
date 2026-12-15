@@ -6,7 +6,7 @@ import { requireAdmin } from '@/lib/auth';
 import { audit } from '@/lib/audit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { taipeiToday } from '@/core/dates';
-import { REVIEW_DAYS, addDays, parseSignature } from '@/core/renewal';
+import { REVIEW_DAYS, addDays, parseParty, parseSignature } from '@/core/renewal';
 import { HANDOVER_ITEMS, contractBody } from '@/core/lease-template';
 import { BUCKET, finalizeRenewal, newToken, notifySigners, sha256 } from '@/lib/renewal';
 
@@ -32,6 +32,8 @@ export async function createRenewal(form: FormData) {
   if (!Number.isInteger(rent) || rent <= 0) fail(unitId, '月租金必須是正整數');
   if (deposit != null && (!Number.isInteger(deposit) || deposit < 0)) fail(unitId, '押金必須是整數');
   if (!landlord) fail(unitId, '請填出租人姓名');
+  const landlordInfo = parseParty({ id_number: str(form, 'landlord_id'), phone: str(form, 'landlord_phone'), address: str(form, 'landlord_address') }, false);
+  if (typeof landlordInfo === 'string') fail(unitId, `甲方資料：${landlordInfo}`);
   const sig = parseSignature(str(form, 'landlord_sig'));
   if (typeof sig === 'string') fail(unitId, `甲方簽名：${sig}`);
 
@@ -67,7 +69,7 @@ export async function createRenewal(form: FormData) {
   const up = await db.storage.from(BUCKET).upload(sigPath, sig as Uint8Array, { contentType: 'image/png' });
   if (up.error) fail(unitId, `簽名存檔失敗（${up.error.message}）。若是第一次使用，請確認已執行 06_lease_renewals.sql`);
   const row = {
-    id, unit_id: unitId, old_lease_id: old!.id, start_date: start, end_date: end, rent, deposit: deposit ?? old!.deposit, extra_terms: null, handover,
+    id, unit_id: unitId, old_lease_id: old!.id, start_date: start, end_date: end, rent, deposit: deposit ?? old!.deposit, extra_terms: null, handover, landlord_info: landlordInfo,
     landlord_name: landlord, body, body_sha256: sha256(body), landlord_sig_path: sigPath, landlord_signed_at: new Date().toISOString(),
     review_until: reviewUntil, access_token: newToken(), created_by: me.id,
   };

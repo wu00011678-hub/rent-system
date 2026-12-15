@@ -28,3 +28,17 @@ describe('簽名圖檢查', () => {
     expect(parseSignature(png(400_000))).toBe('簽名檔太大，請清除後重簽');
   });
 });
+
+import { parseParty } from './renewal';
+describe('立契約人資料', () => {
+  it('正確資料整理（全形轉半形、大寫）', () => {
+    expect(parseParty({ id_number: 'ａ123456789', phone: '0912-345-678', address: '台南市北區北成路73號' }, false))
+      .toEqual({ id_number: 'A123456789', phone: '0912-345-678', address: '台南市北區北成路73號' });
+  });
+  it('錯誤提示', () => {
+    expect(parseParty({ id_number: 'A12345', phone: '0912345678', address: '台南市北區' }, false)).toContain('身分證');
+    expect(parseParty({ id_number: 'A123456789', phone: 'abc', address: '台南市北區' }, false)).toContain('電話');
+    expect(parseParty({ id_number: 'A123456789', phone: '0912345678', address: '' }, false)).toContain('住址');
+    expect(parseParty({ id_number: 'A123456789', phone: '0912345678', address: '台南市北區北成路' }, true)).toContain('緊急聯絡人');
+  });
+});

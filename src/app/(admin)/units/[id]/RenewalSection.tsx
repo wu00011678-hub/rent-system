@@ -34,7 +34,7 @@ export async function RenewalSection(p: Props) {
   const renewals = (rows ?? []) as (RenewalRow & { lease_renewal_signers: SignerRow[] })[];
   const open = renewals.find((r) => r.status === 'sent');
   const done = renewals.filter((r) => r.status === 'signed');
-  const { data: last } = await db.from('lease_renewals').select('landlord_name').order('sent_at', { ascending: false }).limit(1).maybeSingle();
+  const { data: last } = await db.from('lease_renewals').select('landlord_name, landlord_info').order('sent_at', { ascending: false }).limit(1).maybeSingle();
   const lastHere = renewals[0] as (RenewalRow & { handover?: string[] | null }) | undefined; // 這間房上次勾的點交物品
   const { data: unitRow } = await db.from('units').select('buildings(name, address)').eq('id', p.unitId).single();
   const bld = unitRow?.buildings as unknown as { name: string; address: string | null } | undefined;
@@ -94,6 +94,9 @@ export async function RenewalSection(p: Props) {
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={p.currentRent || ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={p.currentDeposit ?? ''} className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">出租人（甲方）姓名</span><input name="landlord_name" defaultValue={last?.landlord_name ?? ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">甲方身分證號碼</span><input name="landlord_id" defaultValue={last?.landlord_info?.id_number ?? ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">甲方電話</span><input name="landlord_phone" inputMode="tel" defaultValue={last?.landlord_info?.phone ?? ''} required className={input} /></label>
+            <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">甲方住址</span><input name="landlord_address" defaultValue={last?.landlord_info?.address ?? ''} required className={input} /></label>
             <p className="text-sm text-slate-600 md:col-span-3">契約地址：{bld?.address
               ? bld.address
               : <span className="text-red-700">尚未填寫，請先到「棟別」頁填 {bld?.name} 的契約地址</span>}</p>

@@ -41,3 +41,24 @@ export function parseSignature(dataUrl: string): Uint8Array | string {
   if (bytes.length > 300_000) return '簽名檔太大，請清除後重簽';
   return bytes;
 }
+
+export interface PartyInput { id_number: string; phone: string; address: string; emergency_name?: string; emergency_phone?: string }
+
+/** 立契約人資料檢查（身分證／居留證號、電話、住址；承租人另需緊急聯絡人）。回傳整理後資料或錯誤訊息。 */
+export function parseParty(raw: Partial<Record<keyof PartyInput, unknown>>, withEmergency: boolean): PartyInput | string {
+  const s = (v: unknown, max: number) => String(v ?? '').normalize('NFKC').trim().slice(0, max);
+  const id = s(raw.id_number, 10).toUpperCase();
+  const phone = s(raw.phone, 20).replace(/[\s()]/g, '');
+  const address = s(raw.address, 200);
+  if (!/^[A-Z][12ABCD89]\d{8}$/.test(id)) return '身分證號碼格式不正確（例如 A123456789）';
+  if (!/^\+?[0-9-]{8,15}$/.test(phone)) return '電話格式不正確';
+  if (address.length < 5) return '請填寫住址';
+  const out: PartyInput = { id_number: id, phone, address };
+  if (withEmergency) {
+    const en = s(raw.emergency_name, 50), ep = s(raw.emergency_phone, 20).replace(/[\s()]/g, '');
+    if (!en) return '請填寫緊急聯絡人';
+    if (!/^\+?[0-9-]{8,15}$/.test(ep)) return '緊急聯絡人電話格式不正確';
+    out.emergency_name = en; out.emergency_phone = ep;
+  }
+  return out;
+}

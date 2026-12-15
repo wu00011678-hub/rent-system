@@ -31,10 +31,20 @@ export interface RenewalRow {
   landlord_name: string; body: string; body_sha256: string; landlord_sig_path: string; landlord_signed_at: string;
   review_until: string; status: 'sent' | 'signed' | 'cancelled'; sent_at: string; completed_at: string | null;
   pdf_path: string | null; pdf_sha256: string | null; access_token: string;
+  landlord_info?: PartyInfo | null;
 }
 export interface SignerRow {
   id: string; renewal_id: string; tenant_id: string; name: string; signed_at: string | null; sig_path: string | null;
   line_user_id: string | null; ip: string | null; user_agent: string | null; failed_attempts: number;
+  id_number?: string | null; phone?: string | null; address?: string | null; emergency_name?: string | null; emergency_phone?: string | null;
+}
+export interface PartyInfo { id_number?: string | null; phone?: string | null; address?: string | null }
+
+/** 立契約人資料（照紙本欄位）。 */
+export function partyDetails(p: PartyInfo & { emergency_name?: string | null; emergency_phone?: string | null }, withEmergency: boolean): string[] {
+  const out = [`身分證號碼：${p.id_number ?? ''}`, `電話：${p.phone ?? ''}`, `住址：${p.address ?? ''}`];
+  if (withEmergency) out.push(`緊急聯絡人：${p.emergency_name ?? ''}　電話：${p.emergency_phone ?? ''}`);
+  return out;
 }
 
 async function download(db: SupabaseClient, path: string): Promise<Uint8Array> {
@@ -83,7 +93,7 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   if (!signers.length || signers.some((s) => !s.signed_at || !s.sig_path)) return false;
 
   const pdfSigners: PdfSigner[] = [
-    { role: '出租人（甲方）', name: r.landlord_name, signedAt: taipeiStamp(r.landlord_signed_at), signature: await download(db, r.landlord_sig_path), evidence: ['以後台管理員帳號登入後簽署，並由系統送出續約書'] },
+    { role: '出租人（甲方）', name: r.landlord_name, signedAt: taipeiStamp(r.landlord_signed_at), signature: await download(db, r.landlord_sig_path), evidence: ['以後台管理員帳號登入後簽署，並由系統送出續約書'], details: partyDetails(r.landlord_info ?? {}, false) },
   ];
   // 契約上的乙方（第一位承租人）排前面，其餘為丙方
   const yi = /承租人：(.*)（以下簡稱乙方）/.exec(r.body)?.[1];
@@ -91,6 +101,7 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   for (const s of signers) {
     pdfSigners.push({
       role: s.name === yi || !yi ? '承租人（乙方）' : '同住人（丙方）', name: s.name, signedAt: taipeiStamp(s.signed_at!), signature: await download(db, s.sig_path!),
+      details: partyDetails(s, true),
       evidence: [
         `以已綁定本房之 LINE 帳號開啟（帳號末 6 碼 ${s.line_user_id?.slice(-6) ?? '—'}）`,
         '手機後四碼驗證通過、勾選同意電子簽署',
@@ -100,7 +111,9 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
     });
   }
   const now = new Date();
-  const pdf = await buildRenewalPdf({ renewalId: r.id, body: r.body, bodySha256: r.body_sha256, signers: pdfSigners, generatedAt: taipeiStamp(now) });
+  const ymd = taipeiToday(now);
+  const signedDate = `中華民國${Number(ymd.slice(0, 4)) - 1911}年${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+  const pdf = await buildRenewalPdf({ renewalId: r.id, body: r.body, bodySha256: r.body_sha256, signers: pdfSigners, generatedAt: taipeiStamp(now), signedDate });
   const pdfPath = `${r.id}/contract.pdf`;
   const up = await db.storage.from(BUCKET).upload(pdfPath, pdf, { contentType: 'application/pdf', upsert: true });
   if (up.error) throw new Error(`PDF 存檔失敗：${up.error.message}`);

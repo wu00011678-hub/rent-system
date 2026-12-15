@@ -33,13 +33,17 @@ describe('續約契約全文（照紙本條文）', () => {
   });
   it('原文條款逐字保留，含特約條款與點交附件', () => {
     expect(b).toContain('第八條：租金違約逾期未繳納，且超過二十五天以上經甲方多次催告仍不履約');
-    expect(b).toContain('第四十七條：特約條款及相關附件視為本契約之一');
+    expect(b).toContain('第四十五條：特約條款及相關附件視為本契約之一');
     expect(b).toContain('＊租金逾期七日未繳，出租人得向承租人要求違約金1000元');
     expect(b).toContain('衣櫥10000元 ■');
     expect(b).toContain('電視機12000元 □');
   });
-  it('只多一條電子簽署（第四十八條）', () => {
-    expect(b).toContain('第四十八條：本契約為續約，甲、乙、丙方同意依電子簽章法以電子方式簽署');
+  it('條號連續、只多一條電子簽署（第四十六條）、簽名前確認', () => {
+    const nums = [...b.matchAll(/^第([一二三四五六七八九十]+)條：/gm)].map((m) => m[1]);
+    expect(nums.length).toBe(46);
+    expect(new Set(nums).size).toBe(46);
+    expect(b).toContain('乙方確認已詳細閱讀本契約全部條文、特約條款及點交附件');
+    expect(b).toContain('第四十六條：本契約為續約，甲、乙、丙方同意依電子簽章法以電子方式簽署');
     expect(b).toContain('至民國115年12月18日');
   });
   it('共同承租人為丙方、二人居住；店面勾營業', () => {
@@ -47,5 +51,7 @@ describe('續約契約全文（照紙本條文）', () => {
     expect(c).toContain('乙方連帶保證人（或同住人）：林美玲（以下簡稱丙方）');
     expect(c).toContain('只能二人居住');
     expect(c).toContain('本房屋係供□居住 ■營業使用');
+    expect(c).toContain('乙方及丙方確認已詳細閱讀');
+    expect(contractBody({ ...base, reviewUntil: null })).not.toContain('審閱期間');
   });
 });
