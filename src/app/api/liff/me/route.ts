@@ -11,7 +11,7 @@ export async function GET(req: Request) {
     usablePreviousReading(db, unit.id, period).then((r) => r.usable),
     getSetting<number>(db, 'electric_rate', 5),
     getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 }),
-    db.from('bills').select('rent, electricity, carry_over, adjustment, water_fee, total, status, curr_reading').eq('unit_id', unit.id).eq('period', period).maybeSingle(),
+    db.from('bills').select('rent, electricity, carry_over, adjustment, water_fee, total, status, curr_reading, kind, deposit, prorate_note').eq('unit_id', unit.id).eq('period', period).neq('kind', 'final').maybeSingle(),
   ]);
   const d = dayOfMonth(today);
   return Response.json({

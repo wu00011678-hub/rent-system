@@ -58,7 +58,7 @@ async function saveReading(db: Db, unitId: string, period: string, reading: numb
   if (error) throw new Error(error.message);
   // 重算下一張尚未核對的帳單
   const { data: next } = await db.from('bills').select('*').eq('unit_id', unitId).gt('period', period)
-    .in('status', ['draft', 'issued']).order('period').limit(1).maybeSingle();
+    .eq('kind', 'regular').in('status', ['draft', 'issued']).order('period').limit(1).maybeSingle();
   if (next && next.curr_reading != null) {
     const r = calcBill({ rent: next.rent, prevReading: reading, currReading: Number(next.curr_reading), rate: next.rate ?? 5,
       carryOver: next.carry_over, adjustment: next.adjustment, waterFee: next.water_fee });

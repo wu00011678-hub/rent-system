@@ -15,6 +15,7 @@ export function calcElectricity(prev: number, curr: number, rate = DEFAULT_ELECT
 export interface BillInput {
   rent: number; prevReading?: number | null; currReading?: number | null;
   rate?: number; carryOver?: number; adjustment?: number; waterFee?: number;
+  deposit?: number;              // 入住首期押金
   isShop?: boolean;
 }
 export interface BillResult {
@@ -23,7 +24,7 @@ export interface BillResult {
 }
 
 /**
- * 應繳 = 租金 + 電費 + 前期結轉（正=補收、負=折抵）+ 手動調整 + 水費。
+ * 應繳 = 租金 + 電費 + 前期結轉（正=補收、負=折抵）+ 手動調整 + 水費（＋入住首期押金）。
  * 店面無電費；套房未有度數時 complete=false（帳單維持 draft）。
  */
 export function calcBill(i: BillInput): BillResult {
@@ -36,7 +37,7 @@ export function calcBill(i: BillInput): BillResult {
       if (!e.ok) complete = false; else { kwh = e.kwh; electricity = e.fee; }
     }
   }
-  return { kwh, electricity, carryOver, adjustment, waterFee, total: i.rent + electricity + carryOver + adjustment + waterFee, complete };
+  return { kwh, electricity, carryOver, adjustment, waterFee, total: i.rent + electricity + carryOver + adjustment + waterFee + (i.deposit ?? 0), complete };
 }
 
 /** 店面水費：(本期 − 上期) × 單價。 */

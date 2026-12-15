@@ -36,6 +36,7 @@ export const ALREADY_BOUND_ELSEWHERE = '資料不符，請確認格式，或聯�
 export interface BillSummary {
   period: string; rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number;
   total: number; status: string; hasReading: boolean;
+  deposit?: number; prorate_note?: string | null; kind?: string;
 }
 
 const fmt = (n: number) => n.toLocaleString('zh-TW');
@@ -47,7 +48,9 @@ export function billText(label: string, monthLabel: string, bill: BillSummary | 
   if (!bill.hasReading) {
     lines.push(`本月租金 ${fmt(bill.rent)} 元，電費需待您上傳電表度數後計算。`, '請點選單「上傳電表度數」。');
   } else {
-    const parts = [`租金 ${fmt(bill.rent)}`];
+    if (bill.kind === 'move_in') lines[0] += '（入住首期）';
+    const parts = [bill.prorate_note ? `租金（${bill.prorate_note}）${fmt(bill.rent)}` : `租金 ${fmt(bill.rent)}`];
+    if (bill.deposit) parts.push(`押金 ${fmt(bill.deposit)}`);
     if (bill.electricity) parts.push(`電費 ${fmt(bill.electricity)}`);
     if (bill.water_fee) parts.push(`水費 ${fmt(bill.water_fee)}`);
     if (bill.carry_over) parts.push(`前期結轉 ${bill.carry_over > 0 ? '+' : '−'}${fmt(Math.abs(bill.carry_over))}`);

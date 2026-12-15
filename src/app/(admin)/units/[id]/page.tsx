@@ -7,6 +7,11 @@ import { money, rocDate } from '@/lib/format';
 import { setPhoneLast4, setPrimaryContact, unbindLine } from '../../actions';
 import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateLease, updateTenant } from '../actions';
 import { RenewalSection } from './RenewalSection';
+import { MoveInForm } from './MoveInForm';
+import { MoveOutForm } from './MoveOutForm';
+import { readingByPeriod } from '@/lib/meter';
+import { taipeiToday } from '@/core/dates';
+import type { MoveOutResult } from '@/core/tenancy';
 
 const input = 'rounded-lg border border-slate-300 p-3';
 const btn = 'rounded-xl bg-navy-700 px-4 py-3 font-medium text-white';
@@ -28,6 +33,13 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const current = leases.find((l) => l.status === 'active');
   const upcoming = leases.find((l) => l.status === 'upcoming');
   const title = `${(unit.buildings as { name: string }).name} ${unit.room_no}`;
+  const today = taipeiToday();
+  const [{ data: sBills }, readings, { data: rateRow }, { data: moveOuts }] = await Promise.all([
+    db.from('bills').select('period, rent, total, paid_amount, status, carry_over').eq('unit_id', id).neq('kind', 'final').lte('period', today.slice(0, 7)),
+    current && active.length ? readingByPeriod(db, id) : Promise.resolve([]),
+    db.from('settings').select('value').eq('key', 'electric_rate').maybeSingle(),
+    db.from('move_outs').select('id, move_out_date, deposit, refund, tenant_names, detail').eq('unit_id', id).order('move_out_date', { ascending: false }),
+  ]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -39,7 +51,9 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
       {err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{err}</p>}
       {active.length > 2 && <p className="rounded-lg bg-orange-50 p-3 text-orange-800">這間房目前有 {active.length} 位在租租客，超過上限 2 位。若是測試時多加的，請對多餘的人按「辦理退租」。</p>}
       {ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{
-        ok === 'renewal' ? `續約書已送出，LINE 已通知 ${sent ?? 0} 位租客。` : ok === 'remind' ? `已再次通知 ${sent ?? 0} 位租客。` : '已儲存。'}</p>}
+        ok === 'renewal' ? `續約書已送出，LINE 已通知 ${sent ?? 0} 位租客。` : ok === 'remind' ? `已再次通知 ${sent ?? 0} 位租客。`
+        : ok === 'movein' ? '已辦好入住：合約、入住度數與首期帳單都建立了。租客綁定 LINE 後傳「帳單」就看得到首期金額。'
+        : ok === 'moveout_line' ? '退租結算完成，明細已用 LINE 傳給租客。' : ok === 'moveout' ? '退租結算完成（租客沒有綁定 LINE，明細沒有傳送）。' : '已儲存。'}</p>}
 
       {/* 目前租客 */}
       <section className={card}>
@@ -76,7 +90,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
                 )}
               </div>
               <details className="rounded-lg bg-red-50 p-3">
-                <summary className="cursor-pointer font-medium text-red-700">辦理退租</summary>
+                <summary className="cursor-pointer font-medium text-red-700">只讓這位租客退出（不結算押金）</summary>
                 <form action={moveOutTenant} className="mt-3 flex flex-col gap-3">
                   <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
                   <label className="flex items-center gap-2"><input type="checkbox" name="clear_now" defaultChecked className="size-5" />立即清除手機後四碼並解除 LINE 綁定（取消勾選＝稍後處理，會列入總覽待辦）</label>
@@ -90,13 +104,33 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      {/* 新增租客：空房＝新租客入住；已有 1 位＝加入共同承租人（需勾選確認）；滿 2 位＝不顯示 */}
-      {active.length < 2 ? (
+      {/* 新租客入住（空房）：按日計租＋押金首期帳單 */}
+      {active.length === 0 && (
         <section className={card}>
-          <h2 className="mb-1 text-lg font-bold text-navy-800">{active.length === 0 ? '新租客入住' : '加入共同承租人'}</h2>
-          <p className="mb-3 text-sm text-slate-500">
-            {active.length === 0 ? '新增後會自動成為主要聯絡人，接著請在下方建立新合約。' : `這間房已有 ${active[0]!.name}。要換租客，請先在上方幫舊租客「辦理退租」，不要在這裡新增。`}
-          </p>
+          <h2 className="mb-1 text-lg font-bold text-navy-800">新租客入住</h2>
+          <p className="mb-3 text-sm text-slate-500">填好後下方會先算出首期金額（入住月份按日計租＋押金），確認後一次建立租客、合約和首期帳單。</p>
+          <MoveInForm unitId={id} isShop={unit.type === 'shop'} baseRent={unit.base_rent} />
+        </section>
+      )}
+
+      {/* 退租押金結算：整間房退租 */}
+      {current && active.length > 0 && (
+        <section className={card}>
+          <details>
+            <summary className="cursor-pointer text-lg font-bold text-red-700">退租結算（押金）</summary>
+            <p className="my-3 text-sm text-slate-500">退租月份按住的天數計租，退租當天的度數算電費，和其他扣款一起從押金扣除，算出當場應退的押金。</p>
+            <MoveOutForm unitId={id} isShop={unit.type === 'shop'} today={today} rent={current.rent} deposit={current.deposit ?? 0}
+              rate={Number(rateRow?.value ?? 5)} bills={sBills ?? []} readings={readings}
+              tenantNames={active.map((t) => t.name).join('、')} hasLine={active.some((t) => t.is_primary_contact && !!t.line_user_id)} />
+          </details>
+        </section>
+      )}
+
+      {/* 加入共同承租人：已有 1 位（需勾選確認）；滿 2 位＝不顯示 */}
+      {active.length === 0 ? null : active.length < 2 ? (
+        <section className={card}>
+          <h2 className="mb-1 text-lg font-bold text-navy-800">加入共同承租人</h2>
+          <p className="mb-3 text-sm text-slate-500">這間房已有 {active[0]!.name}。要換租客，請先辦理「退租結算」，不要在這裡新增。</p>
           <form action={addTenant} className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="unit_id" value={id} />
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span><input name="name" required className={input} /></label>
@@ -127,8 +161,8 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
           </form>
         ) : <p className="mb-4 text-slate-500">目前沒有有效合約。</p>}
         {upcoming && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800">已簽好續約：{rocDate(upcoming.start_date)}～{rocDate(upcoming.end_date)}・月租 {money(upcoming.rent)} 元，開始日當天自動生效。</p>}
-        <details className="rounded-lg bg-navy-50 p-3" open={!current}>
-          <summary className="cursor-pointer font-medium text-navy-700">建立新合約（新租客入住或續約）</summary>
+        <details className="rounded-lg bg-navy-50 p-3">
+          <summary className="cursor-pointer font-medium text-navy-700">手動建立新合約（新租客入住請用上方「新租客入住」）</summary>
           <form action={addLease} className="mt-3 grid gap-3 md:grid-cols-3">
             <input type="hidden" name="unit_id" value={id} />
             {current && <p className="text-sm text-orange-700 md:col-span-3">目前合約會標為「已結束」並保留在歷史紀錄。</p>}
@@ -154,6 +188,22 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
 
       <RenewalSection unitId={id} hasLease={!!current} hasUpcoming={!!upcoming} currentEnd={current?.end_date ?? null}
         currentRent={current?.rent ?? unit.base_rent} currentDeposit={current?.deposit ?? null} tenants={active} />
+
+      {/* 退租結算紀錄 */}
+      {(moveOuts ?? []).length > 0 && (
+        <section className={card}>
+          <h2 className="mb-3 text-lg font-bold text-navy-800">退租結算紀錄</h2>
+          <div className="flex flex-col gap-2">
+            {(moveOuts ?? []).map((m) => { const d = m.detail as MoveOutResult; return (
+              <details key={m.id} className="rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer">{rocDate(m.move_out_date)}・{m.tenant_names}・{m.refund >= 0 ? `退還押金 ${money(m.refund)} 元` : `租客補繳 ${money(-m.refund)} 元`}</summary>
+                <table className="mt-2 w-full text-sm"><tbody>
+                  {d.lines.map((l, i) => <tr key={i}><td className="py-1 pr-2">{l.label}</td><td className="whitespace-nowrap text-right">{i === 0 ? money(l.amount) : `${l.amount < 0 ? '−' : '＋'}${money(Math.abs(l.amount))}`}</td></tr>)}
+                </tbody></table>
+              </details>); })}
+          </div>
+        </section>
+      )}
 
       {/* 已退租 */}
       {former.length > 0 && (

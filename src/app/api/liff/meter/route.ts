@@ -35,7 +35,8 @@ export async function POST(req: Request) {
   if (latest && reading < latest.reading) return err(`本期度數（${reading}）不可小於上次紀錄（${latest.reading}），請確認後再送出`);
   if (prev != null && reading < prev) return err(`本期度數（${reading}）不可小於上期度數（${prev}），請確認後再送出`);
 
-  const { data: bill } = await db.from('bills').select('*').eq('unit_id', unit.id).eq('period', period).maybeSingle();
+  const { data: bill } = await db.from('bills').select('*').eq('unit_id', unit.id).eq('period', period).neq('kind', 'final').maybeSingle();
+  if (bill?.kind === 'move_in') return err('入住當月不用上傳電表，入住時已記錄度數，下個月 1～9 日再上傳即可');
   if (bill && !['draft', 'issued'].includes(bill.status)) return err('本月帳單已在核對或已繳清，如需修改度數請聯絡管理員');
 
   // 照片存私有 bucket
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
     if (created.error) return err('建立帳單失敗，請聯絡管理員', 500);
     base = created.data;
   }
-  const r = calcBill({ rent: base.rent, prevReading: prev, currReading: reading, rate, carryOver: base.carry_over, adjustment: base.adjustment, waterFee: base.water_fee });
+  const r = calcBill({ rent: base.rent, prevReading: prev, currReading: reading, rate, carryOver: base.carry_over, adjustment: base.adjustment, waterFee: base.water_fee, deposit: base.deposit ?? 0 });
   const upd = await db.from('bills').update({
     prev_reading: prev, curr_reading: reading, kwh: r.complete ? r.kwh : null, rate,
     electricity: r.electricity, total: r.total, status: r.complete ? 'issued' : 'draft',

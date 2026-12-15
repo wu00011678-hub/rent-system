@@ -88,10 +88,10 @@ async function handle(ev: LineEvent) {
     }
     if (/帳單|繳費|租金|多少/.test(text)) {
       const period = taipeiToday().slice(0, 7);
-      const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).maybeSingle();
+      const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).neq('kind', 'final').maybeSingle();
       const unit = me.units as unknown as { room_no: string; buildings: BankInfo & { name: string } };
       await reply(ev.replyToken, [{ type: 'text', text: billText(label(me), `${Number(period.slice(5))} 月`,
-        bill ? { ...bill, hasReading: bill.status !== 'draft' || unit.room_no === '店面' } : null, unit.buildings) }]);
+        bill ? { ...bill, hasReading: bill.status !== 'draft' || unit.room_no === '店面' || bill.kind === 'move_in' } : null, unit.buildings) }]);
     } else {
       await reply(ev.replyToken, [{ type: 'text', text: boundHelpText(label(me)) }]);
     }

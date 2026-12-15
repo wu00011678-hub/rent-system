@@ -5,7 +5,7 @@ import type { MessageKind } from '@/core/reminders';
 export interface NotifyContext {
   label: string;                 // 仁和路 3A
   monthLabel: string;            // 12 月
-  bill?: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; hasReading: boolean } | null;
+  bill?: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; hasReading: boolean; deposit?: number; prorate_note?: string | null } | null;
   leaseEnd?: string | null;      // ISO
   bank: BankInfo;
 }
@@ -14,7 +14,8 @@ const fmt = (n: number) => n.toLocaleString('zh-TW');
 const roc = (iso: string) => { const [y, m, d] = iso.split('-'); return `${Number(y) - 1911}/${m}/${d}`; };
 
 function billLine(b: NonNullable<NotifyContext['bill']>) {
-  const parts = [`租金 ${fmt(b.rent)}`];
+  const parts = [b.prorate_note ? `租金（${b.prorate_note}）${fmt(b.rent)}` : `租金 ${fmt(b.rent)}`];
+  if (b.deposit) parts.push(`押金 ${fmt(b.deposit)}`);
   if (b.electricity) parts.push(`電費 ${fmt(b.electricity)}`);
   if (b.water_fee) parts.push(`水費 ${fmt(b.water_fee)}`);
   if (b.carry_over) parts.push(`前期結轉 ${b.carry_over > 0 ? '' : '−'}${fmt(Math.abs(b.carry_over))}`);

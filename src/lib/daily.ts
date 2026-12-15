@@ -48,9 +48,12 @@ export async function runDaily(dry: boolean) {
 
   // ── 1. 當月帳單（draft）：有在租租客的房間 ──
   const occupied = new Set(tRows.map((t) => t.unit_id));
-  const prevBills = must(await db.from('bills').select('unit_id, total, paid_amount, status').eq('period', prevPeriodOf(period)), 'prev bills') as { unit_id: string; total: number; paid_amount: number; status: string }[];
+  const prevBills = must(await db.from('bills').select('unit_id, total, paid_amount, status').eq('period', prevPeriodOf(period)).neq('kind', 'final'), 'prev bills') as { unit_id: string; total: number; paid_amount: number; status: string }[];
   const prevByUnit = new Map(prevBills.map((b) => [b.unit_id, b]));
-  const newBills = units.filter((u) => occupied.has(u.id)).map((u) => {
+  // 已有本月帳單（含入住首期）、或入住首期在之後月份（還沒入住）的房間不建
+  const { data: openBills } = await db.from('bills').select('unit_id, period, kind').gte('period', period).neq('kind', 'final');
+  const skipUnits = new Set((openBills ?? []).filter((b) => b.period === period || b.kind === 'move_in').map((b) => b.unit_id));
+  const newBills = units.filter((u) => occupied.has(u.id) && !skipUnits.has(u.id)).map((u) => {
     const lease = lRows.find((l) => l.unit_id === u.id);
     const prev = prevByUnit.get(u.id);
     // 前期結轉：上月已核對（paid／partial）才自動帶入差額；其他情況由管理員手動調整
@@ -60,13 +63,13 @@ export async function runDaily(dry: boolean) {
   });
   let billsCreated = 0;
   if (!dry && newBills.length) {
-    const r = await db.from('bills').upsert(newBills, { onConflict: 'unit_id,period', ignoreDuplicates: true }).select('id');
+    const r = await db.from('bills').upsert(newBills, { onConflict: 'unit_id,period,kind', ignoreDuplicates: true }).select('id');
     if (r.error) throw new Error(`create bills: ${r.error.message}`);
     billsCreated = r.data?.length ?? 0;
   }
 
-  const bRows = must(await db.from('bills').select('*').eq('period', period), 'bills') as
-    { id: string; unit_id: string; period: string; rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: Bill['status']; reminders_paused: boolean }[];
+  const bRows = must(await db.from('bills').select('*').eq('period', period).neq('kind', 'final'), 'bills') as
+    { id: string; unit_id: string; period: string; rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: Bill['status']; reminders_paused: boolean; deposit: number; prorate_note: string | null }[];
   const unitById = new Map(units.map((u) => [u.id, u]));
 
   // ── 2. 規劃提醒 ──
@@ -127,7 +130,7 @@ export async function runDaily(dry: boolean) {
   const preview = dry ? gated.send.map(show) : [];
   const deferredPreview = gated.deferred.map(show);
   const skippedRooms = result.skipped.map((x) => ({ ...x, room: `${unitById.get(x.unitId)?.buildings.name ?? ''} ${unitById.get(x.unitId)?.room_no ?? ''}` }));
-  if (dry) return { ...result, billsToCreate: Math.max(0, newBills.length - bRows.length), preview, deferredPreview, skippedRooms };
+  if (dry) return { ...result, billsToCreate: newBills.length, preview, deferredPreview, skippedRooms };
 
   // 待人工發送：記為 deferred（後台列出）
   if (gated.deferred.length) await db.from('notifications_log').upsert(gated.deferred.flatMap((m) => m.keys.map((k) => logFor(k, m.priority, 'deferred'))), { onConflict: 'kind,target,bill_id,lease_id,scheduled_for', ignoreDuplicates: true });

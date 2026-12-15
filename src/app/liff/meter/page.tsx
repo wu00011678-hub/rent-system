@@ -5,7 +5,7 @@ import { compressImage, useLiff } from '../useLiff';
 interface Me {
   name: string; building: string; roomNo: string; isShop: boolean; period: string; prevReading: number | null; rate: number;
   uploadOpen: boolean; window: { from: number; to: number };
-  bill: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: string; curr_reading: number | null } | null;
+  bill: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: string; curr_reading: number | null; deposit?: number } | null;
 }
 interface Result { kwh: number | null; electricity: number; total: number; abnormal: boolean; needsAdmin: boolean; reading: number; prevReading: number | null }
 
@@ -38,7 +38,7 @@ export default function MeterPage() {
     if (!me || me.prevReading == null || reading === '' || !Number.isFinite(n) || n < me.prevReading) return null;
     const kwh = n - me.prevReading, fee = Math.round(kwh * me.rate);
     const b = me.bill;
-    const rest = b ? b.rent + b.carry_over + b.adjustment + b.water_fee : null;
+    const rest = b ? b.rent + b.carry_over + b.adjustment + b.water_fee + (b.deposit ?? 0) : null;
     return { kwh, fee, total: rest != null ? rest + fee : null };
   }, [reading, me]);
 

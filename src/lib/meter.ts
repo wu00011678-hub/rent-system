@@ -66,3 +66,18 @@ export async function usablePreviousReading(db: SupabaseClient, unitId: string, 
   const latest = await latestReadingBefore(db, unitId, period);
   return { usable: latest && latest.period === prevPeriodOf(period) ? latest.reading : null, latest };
 }
+
+/**
+ * 一間房每個月份的電表度數（給退租結算用）：帳單本期度數與電表紀錄合併，
+ * 同月份以電表紀錄中最後登錄的為準（管理員更正、退租或入住度數）。
+ */
+export async function readingByPeriod(db: SupabaseClient, unitId: string): Promise<{ period: string; reading: number }[]> {
+  const [{ data: bills }, { data: meters }] = await Promise.all([
+    db.from('bills').select('period, curr_reading').eq('unit_id', unitId).not('curr_reading', 'is', null),
+    db.from('meter_readings').select('period, reading, submitted_at').eq('unit_id', unitId).eq('meter_type', 'electric').order('submitted_at'),
+  ]);
+  const out = new Map<string, number>();
+  for (const b of bills ?? []) out.set(b.period, Number(b.curr_reading));
+  for (const m of meters ?? []) out.set(m.period, Number(m.reading)); // 依時間排序，最後一筆勝出
+  return [...out].map(([period, reading]) => ({ period, reading }));
+}

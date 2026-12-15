@@ -15,6 +15,7 @@ export interface BillRow {
   id: string; unit_id: string; period: string; rent: number; prev_reading: number | null; curr_reading: number | null;
   kwh: number | null; electricity: number; water_fee: number; carry_over: number; adjustment: number;
   total: number; paid_amount: number; status: string; note: string | null; reminders_paused: boolean;
+  kind: 'regular' | 'move_in' | 'final'; deposit: number; prorate_note: string | null;
 }
 export interface UnitRow {
   id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; status: string;
@@ -42,7 +43,10 @@ export async function getBills(period: string): Promise<BillRow[]> {
   const db = await createClient();
   const { data, error } = await db.from('bills').select('*').eq('period', period);
   if (error) throw new Error(error.message);
-  return data as BillRow[];
+  // 同月份同一間房可能有退租結清（final）與新租客入住首期各一張：總表每房一列，以新租客那張為準
+  const rows = data as BillRow[];
+  const open = new Set(rows.filter((b) => b.kind !== 'final').map((b) => b.unit_id));
+  return rows.filter((b) => b.kind !== 'final' || !open.has(b.unit_id));
 }
 
 /** 房號排序：數字樓層在前（1B < 2A < 10A），店面最後。 */
