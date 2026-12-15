@@ -5,6 +5,7 @@ import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/b
 import { taipeiToday } from '@/core/dates';
 import type { Building, Tenant, Unit } from '@/core/types';
 import { buildDigest } from '@/lib/digest';
+import { BANK_COLS, bankForRoom } from '@/lib/bank';
 import { billText, bindSuccessText, boundHelpText, LOCKED_TEXT, welcomeText, type BankInfo } from '@/lib/line/messages';
 
 export const maxDuration = 20;
@@ -60,7 +61,7 @@ async function handle(ev: LineEvent) {
 
   // 已綁定：查帳單或顯示說明
   const { data: me } = await db.from('tenants')
-    .select('id, name, unit_id, units(room_no, buildings(name, bank_name, bank_code, bank_account, bank_account_holder))')
+    .select(`id, name, unit_id, units(room_no, buildings(name, ${BANK_COLS}))`)
     .eq('line_user_id', userId).eq('is_active', true).maybeSingle();
   if (me) {
     const liffId = process.env.NEXT_PUBLIC_LIFF_ID;
@@ -91,7 +92,7 @@ async function handle(ev: LineEvent) {
       const { data: bill } = await db.from('bills').select('*').eq('unit_id', me.unit_id).eq('period', period).neq('kind', 'final').maybeSingle();
       const unit = me.units as unknown as { room_no: string; buildings: BankInfo & { name: string } };
       await reply(ev.replyToken, [{ type: 'text', text: billText(label(me), `${Number(period.slice(5))} 月`,
-        bill ? { ...bill, hasReading: bill.status !== 'draft' || unit.room_no === '店面' || bill.kind === 'move_in' } : null, unit.buildings) }]);
+        bill ? { ...bill, hasReading: bill.status !== 'draft' || unit.room_no === '店面' || bill.kind === 'move_in' } : null, bankForRoom(unit.buildings, unit.room_no)) }]);
     } else {
       await reply(ev.replyToken, [{ type: 'text', text: boundHelpText(label(me)) }]);
     }
@@ -106,7 +107,7 @@ async function handle(ev: LineEvent) {
     return;
   }
 
-  const { data: bRows } = await db.from('buildings').select('id, name, address_keyword, bank_name, bank_code, bank_account, bank_account_holder');
+  const { data: bRows } = await db.from('buildings').select(`id, name, address_keyword, ${BANK_COLS}`);
   const buildings: Building[] = (bRows ?? []).map((b) => ({ id: b.id, addressKeyword: b.address_keyword }));
   const parsed = parseBinding(text, buildings);
   let tenant: Tenant | null = null;
@@ -145,7 +146,7 @@ async function handle(ev: LineEvent) {
   await db.from('binding_attempts').insert({ line_user_id: userId, success: true });
   await db.from('audit_log').insert({ actor: null, action: 'tenant.line_bound', target: tenant.id, after: { line_user_id: userId } });
   const b = (bRows ?? []).find((x) => x.id === parsed.value.building.id)!;
-  await reply(ev.replyToken, [{ type: 'text', text: bindSuccessText(b.name, parsed.value.roomNo, tenant.name, b) }]);
+  await reply(ev.replyToken, [{ type: 'text', text: bindSuccessText(b.name, parsed.value.roomNo, tenant.name, bankForRoom(b, parsed.value.roomNo)) }]);
 }
 
 /** 看起來像綁定文字（有 4 碼數字）才算失敗次數的錯誤訊息；閒聊則回歡迎說明。 */

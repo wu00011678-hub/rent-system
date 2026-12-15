@@ -70,6 +70,35 @@ export async function updateBankAccount(form: FormData) {
   revalidatePath('/');
 }
 
+/** 分樓層收款帳戶（例：北成路 3–4 樓另一本）：只限擁有者，需二次確認並寫入審計。不勾樓層或帳號空白 = 取消。 */
+export async function updateFloorBankAccount(form: FormData) {
+  const me = await requireOwner();
+  if (form.get('confirm') !== 'yes') throw new Error('請勾選確認後再儲存');
+  const id = str(form, 'building_id');
+  const floors = [...new Set(form.getAll('floors').map((f) => Number(f)).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b);
+  const account = str(form, 'bank_account').replace(/\s+/g, '');
+  if (account && !/^[0-9-]+$/.test(account)) throw new Error('帳號只允許數字與連字號');
+  const bankCode = str(form, 'bank_code');
+  if (bankCode && !/^\d{3,7}$/.test(bankCode)) throw new Error('銀行代碼應為 3 碼數字（可含分行 7 碼）');
+  const db = await createClient();
+  const { data: before } = await db.from('floor_bank_accounts').select('floors, bank_name, bank_code, bank_account, bank_account_holder').eq('building_id', id).maybeSingle();
+  let next: Record<string, unknown> | null = null;
+  if (floors.length && account) {
+    next = {
+      building_id: id, floors, bank_name: str(form, 'bank_name') || null, bank_code: bankCode || null,
+      bank_account: account, bank_account_holder: str(form, 'bank_account_holder') || null, updated_at: new Date().toISOString(),
+    };
+    const { error } = await db.from('floor_bank_accounts').upsert(next, { onConflict: 'building_id' });
+    if (error) throw new Error(error.message);
+  } else {
+    const { error } = await db.from('floor_bank_accounts').delete().eq('building_id', id);
+    if (error) throw new Error(error.message);
+  }
+  await audit(createAdminClient(), me.id, 'building.floor_bank_account', id, before, next);
+  revalidatePath('/buildings');
+  revalidatePath('/');
+}
+
 /** 契約地址（線上續約契約第一條）：只限擁有者。 */
 export async function updateBuildingAddress(form: FormData) {
   const me = await requireOwner();
