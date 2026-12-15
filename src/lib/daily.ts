@@ -8,6 +8,7 @@ import { taipeiToday } from '@/core/dates';
 import { prevPeriodOf } from '@/lib/meter';
 import type { Bill, Lease, Tenant } from '@/core/types';
 import { activateUpcomingLeases } from '@/lib/renewal';
+import { BANK_COLS, bankForRoom, type FloorBankAccount } from '@/lib/bank';
 
 
 export type DailyResult = Awaited<ReturnType<typeof runDaily>>;
@@ -39,8 +40,9 @@ export async function runDaily(dry: boolean) {
   const renewedUnits = new Set((upcoming ?? []).map((l) => l.unit_id)); // 已簽好續約：不再發到期提醒
 
   // ── 資料 ──
-  const units = must(await db.from('units').select('id, building_id, room_no, type, base_rent, status, buildings(name, bank_name, bank_code, bank_account, bank_account_holder)'), 'units') as unknown as
-    { id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; status: string; buildings: { name: string; bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null } }[];
+  const units = must(await db.from('units').select(`id, building_id, room_no, type, base_rent, status, buildings(name, ${BANK_COLS})`), 'units') as unknown as
+    { id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; status: string; buildings: { name: string; bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null; floor_bank_accounts?: FloorBankAccount[] | null } }[];
+  const bankOf = new Map(units.map((u) => [u.id, bankForRoom(u.buildings, u.room_no)]));
   const tRows = must(await db.from('tenants').select('id, unit_id, name, phone_last4, line_user_id, line_status, is_primary_contact, is_active').eq('is_active', true), 'tenants') as
     { id: string; unit_id: string; name: string; phone_last4: string | null; line_user_id: string | null; line_status: 'active' | 'blocked'; is_primary_contact: boolean; is_active: boolean }[];
   const lRows = must(await db.from('leases').select('id, unit_id, end_date, rent, renewal_status, status').eq('status', 'active'), 'leases') as
@@ -76,7 +78,7 @@ export async function runDaily(dry: boolean) {
   const tenants: Tenant[] = tRows.map((t) => ({ id: t.id, unitId: t.unit_id, name: t.name, phoneLast4: t.phone_last4, lineUserId: t.line_user_id, lineStatus: t.line_status, isPrimaryContact: t.is_primary_contact, isActive: t.is_active }));
   const bills: Bill[] = bRows.map((b) => ({ id: b.id, unitId: b.unit_id, period: b.period, total: b.total, status: b.status, hasElectricity: b.status !== 'draft' || unitById.get(b.unit_id)?.type === 'shop', remindersPaused: b.reminders_paused }));
   const leases: Lease[] = lRows.filter((l) => l.end_date && !renewedUnits.has(l.unit_id)).map((l) => ({ id: l.id, unitId: l.unit_id, endDate: l.end_date!, renewalStatus: l.renewal_status, status: l.status }));
-  const noBank = new Set(units.filter((u) => !u.buildings.bank_account).map((u) => u.id));
+  const noBank = new Set(units.filter((u) => !bankOf.get(u.id)!.bank_account).map((u) => u.id));
   const shopIds = units.filter((u) => u.type === 'shop' && occupied.has(u.id)).map((u) => u.id);
   const { data: waterUp } = await db.from('meter_readings').select('unit_id').eq('meter_type', 'water').eq('period', period);
 
@@ -119,7 +121,7 @@ export async function runDaily(dry: boolean) {
     const leaseMsg = planned.find((p) => m.keys.includes(p.key) && p.kind === 'lease_45');
     const leaseRow = lRows.find((l) => l.unit_id === u.id);
     const text = composeMessage(m.kinds, {
-      label: `${u.buildings.name} ${u.room_no}`, monthLabel, bank: u.buildings, leaseEnd: leaseRow?.end_date ?? null,
+      label: `${u.buildings.name} ${u.room_no}`, monthLabel, bank: bankOf.get(u.id)!, leaseEnd: leaseRow?.end_date ?? null,
       bill: bill ? { ...bill, hasReading: bill.status !== 'draft' || u.type === 'shop' } : null,
     });
     const msg: Record<string, unknown> = { type: 'text', text };

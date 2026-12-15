@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { verifyLiffIdToken } from './line/verify-id-token';
 import { createAdminClient } from './supabase/admin';
+import { BANK_COLS, bankForRoom, type FloorBankAccount } from './bank';
 export { previousReading } from './meter';
 
 export interface TenantContext {
@@ -29,7 +30,7 @@ export async function tenantFromRequest(req: Request): Promise<TenantContext | R
   const userId = v.userId;
   const db = createAdminClient();
   const { data: rows, error } = await db.from('tenants')
-    .select('id, name, unit_id, units(id, room_no, type, base_rent, buildings(name, bank_name, bank_code, bank_account, bank_account_holder))')
+    .select(`id, name, unit_id, units(id, room_no, type, base_rent, buildings(name, ${BANK_COLS}))`)
     .eq('line_user_id', userId).eq('is_active', true).limit(1);
   if (error) return Response.json({ error: '系統忙碌，請稍後再試（代碼 A5）', code: 'A5' }, { status: 500 });
   const data = rows?.[0];
@@ -37,11 +38,11 @@ export async function tenantFromRequest(req: Request): Promise<TenantContext | R
     console.warn('[liff-auth] A4 not bound', userId.slice(-6));
     return Response.json({ error: `這個 LINE 帳號尚未綁定，請先在聊天室傳送綁定文字（例如：仁和路3A5011）完成綁定（代碼 A4・${userId.slice(-6)}）`, code: 'A4' }, { status: 401 });
   }
-  const u = data.units as unknown as Omit<TenantContext['unit'], 'building'> & { buildings: TenantContext['unit']['building'] };
+  const u = data.units as unknown as Omit<TenantContext['unit'], 'building'> & { buildings: TenantContext['unit']['building'] & { floor_bank_accounts?: FloorBankAccount[] | null } };
   const today = taipeiToday();
   return {
     db, tenant: { id: data.id, name: data.name, unit_id: data.unit_id },
-    unit: { id: u.id, room_no: u.room_no, type: u.type, base_rent: u.base_rent, building: u.buildings },
+    unit: { id: u.id, room_no: u.room_no, type: u.type, base_rent: u.base_rent, building: { name: u.buildings.name, ...bankForRoom(u.buildings, u.room_no) } },
     period: today.slice(0, 7), today,
   };
 }
