@@ -6,7 +6,8 @@ import { requireAdmin } from '@/lib/auth';
 import { audit } from '@/lib/audit';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { taipeiToday } from '@/core/dates';
-import { REVIEW_DAYS, addDays, parseSignature, renewalBody } from '@/core/renewal';
+import { REVIEW_DAYS, addDays, parseParty, parseSignature } from '@/core/renewal';
+import { HANDOVER_ITEMS, contractBody } from '@/core/lease-template';
 import { BUCKET, finalizeRenewal, newToken, notifySigners, sha256 } from '@/lib/renewal';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -15,7 +16,7 @@ const fail = (unitId: string, msg: string): never => back(unitId, `err=${encodeU
 
 /**
  * 建立線上續約書：甲方（管理員）先簽名 → 存全文快照與指紋 → LINE 通知所有在租租客。
- * 審閱期 3 日，期滿當天起租客可簽。
+ * 審閱期依 REVIEW_DAYS（目前 0＝收到即可簽）。
  */
 export async function createRenewal(form: FormData) {
   const me = await requireAdmin();
@@ -24,17 +25,22 @@ export async function createRenewal(form: FormData) {
   const rent = Number(str(form, 'rent').replace(/,/g, ''));
   const depositRaw = str(form, 'deposit').replace(/,/g, '');
   const deposit = depositRaw === '' ? null : Number(depositRaw);
-  const landlord = str(form, 'landlord_name'), extra = str(form, 'extra_terms').slice(0, 1000);
+  const landlord = str(form, 'landlord_name');
+  const handover = form.getAll('handover').map(String).filter((n) => HANDOVER_ITEMS.some((i) => i.name === n));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) fail(unitId, '請填續約開始日與到期日');
   if (end <= start) fail(unitId, '到期日必須晚於開始日');
   if (!Number.isInteger(rent) || rent <= 0) fail(unitId, '月租金必須是正整數');
   if (deposit != null && (!Number.isInteger(deposit) || deposit < 0)) fail(unitId, '押金必須是整數');
   if (!landlord) fail(unitId, '請填出租人姓名');
+  const landlordInfo = parseParty({ id_number: str(form, 'landlord_id'), phone: str(form, 'landlord_phone'), address: str(form, 'landlord_address') }, false);
+  if (typeof landlordInfo === 'string') fail(unitId, `甲方資料：${landlordInfo}`);
   const sig = parseSignature(str(form, 'landlord_sig'));
   if (typeof sig === 'string') fail(unitId, `甲方簽名：${sig}`);
 
   const db = createAdminClient();
-  const { data: unit } = await db.from('units').select('id, room_no, buildings(name)').eq('id', unitId).single();
+  const { data: unit } = await db.from('units').select('id, room_no, type, buildings(name, address)').eq('id', unitId).single();
+  const building = unit?.buildings as unknown as { name: string; address: string | null } | undefined;
+  if (unit && !building?.address) fail(unitId, `請先到「棟別」頁填寫${building?.name ?? '這棟'}的契約地址`);
   if (!unit) fail(unitId, '找不到房間');
   const { data: tenants } = await db.from('tenants').select('id, name, line_user_id').eq('unit_id', unitId).eq('is_active', true).order('is_primary_contact', { ascending: false });
   if (!tenants?.length) fail(unitId, '這間房沒有在租租客');
@@ -48,11 +54,15 @@ export async function createRenewal(form: FormData) {
 
   const today = taipeiToday();
   const reviewUntil = addDays(today, REVIEW_DAYS);
-  const place = `${(unit!.buildings as unknown as { name: string }).name} ${unit!.room_no}`;
-  const body = renewalBody({
-    landlordName: landlord, tenantNames: tenants!.map((t) => t.name), place,
-    oldStart: old!.start_date, oldEnd: old!.end_date, oldDeposit: old!.deposit,
-    start, end, rent, deposit, dueDay: Number(due?.value ?? 10), extraTerms: extra, sentOn: today, reviewUntil,
+  const bodyReview = REVIEW_DAYS > 0 ? reviewUntil : null;
+  const place = `${building!.name} ${unit!.room_no}`;
+  // 押金沒變＝沿用原約已交付的押金，交付日寫原約開始日；有調整則寫續約開始日
+  const sameDeposit = deposit == null || deposit === old!.deposit;
+  const body = contractBody({
+    landlordName: landlord, tenantNames: tenants!.map((t) => t.name), address: building!.address!, roomNo: unit!.room_no,
+    isShop: unit!.type === 'shop', start, end, rent, dueDay: Number(due?.value ?? 10),
+    deposit: deposit ?? old!.deposit, depositPaidBy: sameDeposit ? old!.start_date : start,
+    handover, sentOn: today, reviewUntil: bodyReview,
   });
 
   const id = randomUUID();
@@ -60,7 +70,7 @@ export async function createRenewal(form: FormData) {
   const up = await db.storage.from(BUCKET).upload(sigPath, sig as Uint8Array, { contentType: 'image/png' });
   if (up.error) fail(unitId, `簽名存檔失敗（${up.error.message}）。若是第一次使用，請確認已執行 06_lease_renewals.sql`);
   const row = {
-    id, unit_id: unitId, old_lease_id: old!.id, start_date: start, end_date: end, rent, deposit, extra_terms: extra || null,
+    id, unit_id: unitId, old_lease_id: old!.id, start_date: start, end_date: end, rent, deposit: deposit ?? old!.deposit, extra_terms: null, handover, landlord_info: landlordInfo,
     landlord_name: landlord, body, body_sha256: sha256(body), landlord_sig_path: sigPath, landlord_signed_at: new Date().toISOString(),
     review_until: reviewUntil, access_token: newToken(), created_by: me.id,
   };

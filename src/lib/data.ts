@@ -2,7 +2,7 @@ import 'server-only';
 import { createClient } from './supabase/server';
 
 export interface BuildingRow {
-  id: string; name: string; address_keyword: string;
+  id: string; name: string; address_keyword: string; address?: string | null;
   bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null;
 }
 export interface TenantRow {

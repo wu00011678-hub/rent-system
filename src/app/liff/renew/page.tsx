@@ -21,6 +21,8 @@ export default function RenewPage() {
   const [agree, setAgree] = useState(false);
   const [phone, setPhone] = useState('');
   const [sig, setSig] = useState('');
+  const [party, setParty] = useState({ id_number: '', phone: '', address: '', emergency_name: '', emergency_phone: '' });
+  const setP = (k: keyof typeof party) => (e: React.ChangeEvent<HTMLInputElement>) => setParty({ ...party, [k]: e.target.value });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState<null | { completed: boolean }>(null);
@@ -33,13 +35,14 @@ export default function RenewPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (liff.status !== 'ready' || !d?.renewal) return;
-    if (!agree) return setError('請勾選同意');
+    if (!agree) return setError('請勾選確認已看完契約內容');
+    if (Object.values(party).some((v) => !v.trim())) return setError('請填寫立契約人資料（身分證號碼、電話、住址、緊急聯絡人）');
     if (!/^\d{4}$/.test(phone.normalize('NFKC'))) return setError('請輸入手機後四碼');
     if (!sig) return setError('請在簽名框內簽名');
     setBusy(true); setError('');
     const r = await liffFetch<{ completed: boolean }>(liff.idToken, '/api/liff/renew', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ renewalId: d.renewal.id, bodySha256: d.renewal.bodySha256, phoneLast4: phone, agree, signature: sig }),
+      body: JSON.stringify({ renewalId: d.renewal.id, bodySha256: d.renewal.bodySha256, phoneLast4: phone, agree, signature: sig, party }),
     });
     setBusy(false);
     if (r.ok) setDone({ completed: r.data.completed }); else setError(r.data.error ?? '送出失敗');
@@ -66,7 +69,7 @@ export default function RenewPage() {
 
   return (
     <Shell>
-      <Header sub="續約書" title={d.place} />
+      <Header sub="續約契約" title={d.place} />
       {r.status === 'signed' && (
         <div className="rounded-2xl bg-emerald-50 p-4 text-emerald-800">
           <div className="font-bold">✓ 續約已完成，雙方都已簽名</div>
@@ -75,9 +78,12 @@ export default function RenewPage() {
       )}
 
       <article className="rounded-2xl bg-white p-4 text-[15px] leading-7 shadow-sm">
-        {r.body.split('\n').map((line, i) => i === 0
-          ? <h1 key={i} className="mb-2 text-center text-xl font-bold">{line}</h1>
-          : line ? <p key={i} className={/^[一二三四五六七八九十]+、/.test(line) ? 'mt-2 pl-8 -indent-8' : ''}>{line}</p> : <div key={i} className="h-2" />)}
+        {r.body.split('\n').map((line, i) => {
+          if (line.startsWith('# ')) return <h1 key={i} className={`mb-2 text-center text-xl font-bold ${i ? 'mt-8 border-t border-slate-200 pt-6' : ''}`}>{line.slice(2)}</h1>;
+          if (line.startsWith('## ')) return <h2 key={i} className="mt-4 font-bold text-navy-800">{line.slice(3)}</h2>;
+          if (!line) return <div key={i} className="h-2" />;
+          return <p key={i} className={/^(第[一二三四五六七八九十百]+條：|[※＊])/.test(line) ? 'mt-1' : ''}>{line}</p>;
+        })}
         <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-3">
           <span className="text-sm text-slate-500">甲方簽名</span>
           {r.landlordSig && <img src={r.landlordSig} alt="甲方簽名" className="h-14" />}
@@ -90,13 +96,18 @@ export default function RenewPage() {
       )}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && r.locked && <Notice tone="error">手機後四碼輸入錯誤太多次，已暫停簽名，請聯絡管理員。</Notice>}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && !r.locked && inReview && (
-        <Notice tone="warn">依規定有 3 天審閱期，請先詳細閱讀。<b>{md(r.reviewUntil)} 起</b>可以再從同一個連結回來簽名。有問題請直接問管理員。</Notice>
+        <Notice tone="warn">有審閱期，請先詳細閱讀。<b>{md(r.reviewUntil)} 起</b>可以再從同一個連結回來簽名。有問題請直接問管理員。</Notice>
       )}
       {r.status === 'sent' && r.isSigner && !r.mySignedAt && !r.locked && !inReview && (
         <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="text-lg font-bold text-navy-800">承租人簽名</h2>
-          <label className="flex items-start gap-3"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-6 shrink-0" />
-            <span>我已詳細閱讀上方續約書全部內容，同意以電子方式簽署，電子簽名與親筆簽名有相同效力。</span></label>
+          <p className="text-sm text-slate-500">請填寫立契約人資料（會印在契約簽名欄）</p>
+          {([['id_number', '身分證號碼', 'text'], ['phone', '電話', 'tel'], ['address', '住址', 'text'], ['emergency_name', '緊急聯絡人', 'text'], ['emergency_phone', '緊急聯絡人電話', 'tel']] as const).map(([k, label, type]) => (
+            <label key={k} className="flex flex-col gap-1"><span className="font-medium">{label}</span>
+              <input value={party[k]} onChange={setP(k)} type={type} inputMode={type === 'tel' ? 'tel' : undefined} className={field} /></label>
+          ))}
+          <label className="flex items-start gap-3 rounded-xl bg-navy-50 p-3"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-6 shrink-0" />
+            <span>我已詳細看完上方契約全部條文、特約條款及點交附件，<b>確認內容沒有問題</b>，同意以電子方式簽署，電子簽名與親筆簽名有相同效力。</span></label>
           <label className="flex flex-col gap-1"><span className="font-medium">手機號碼後四碼（確認本人）</span>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="numeric" maxLength={4} className={`${field} w-32 text-center tracking-widest`} /></label>
           <div className="flex flex-col gap-1"><span className="font-medium">簽名</span><SignaturePad onChange={setSig} /></div>

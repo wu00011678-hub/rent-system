@@ -31,10 +31,20 @@ export interface RenewalRow {
   landlord_name: string; body: string; body_sha256: string; landlord_sig_path: string; landlord_signed_at: string;
   review_until: string; status: 'sent' | 'signed' | 'cancelled'; sent_at: string; completed_at: string | null;
   pdf_path: string | null; pdf_sha256: string | null; access_token: string;
+  landlord_info?: PartyInfo | null;
 }
 export interface SignerRow {
   id: string; renewal_id: string; tenant_id: string; name: string; signed_at: string | null; sig_path: string | null;
   line_user_id: string | null; ip: string | null; user_agent: string | null; failed_attempts: number;
+  id_number?: string | null; phone?: string | null; address?: string | null; emergency_name?: string | null; emergency_phone?: string | null;
+}
+export interface PartyInfo { id_number?: string | null; phone?: string | null; address?: string | null }
+
+/** 立契約人資料（照紙本欄位）。 */
+export function partyDetails(p: PartyInfo & { emergency_name?: string | null; emergency_phone?: string | null }, withEmergency: boolean): string[] {
+  const out = [`身分證號碼：${p.id_number ?? ''}`, `電話：${p.phone ?? ''}`, `住址：${p.address ?? ''}`];
+  if (withEmergency) out.push(`緊急聯絡人：${p.emergency_name ?? ''}　電話：${p.emergency_phone ?? ''}`);
+  return out;
 }
 
 async function download(db: SupabaseClient, path: string): Promise<Uint8Array> {
@@ -52,7 +62,7 @@ async function pushText(to: string, text: string) {
   } catch (e) { console.error('renewal push failed', e); return false; }
 }
 
-/** 通知租客：續約書已送出，審閱期滿可簽名。回傳成功推播的人數。 */
+/** 通知租客：續約書已送出（有審閱期時註明可簽日）。回傳成功推播的人數。 */
 export async function notifySigners(db: SupabaseClient, renewal: Pick<RenewalRow, 'id' | 'unit_id' | 'review_until'>, place: string, onlyUnsigned = true) {
   const { data: signers } = await db.from('lease_renewal_signers').select('tenant_id, signed_at').eq('renewal_id', renewal.id);
   const ids = (signers ?? []).filter((s) => !onlyUnsigned || !s.signed_at).map((s) => s.tenant_id);
@@ -62,7 +72,9 @@ export async function notifySigners(db: SupabaseClient, renewal: Pick<RenewalRow
   const text = [
     `【${place}】續約書已送達`,
     '請點下方連結閱讀續約書內容。',
-    `依規定有 3 天審閱期，${Number(until.slice(5, 7))}/${Number(until.slice(8, 10))} 起可以在同一個連結簽名。`,
+    until > taipeiToday()
+      ? `有 3 天審閱期，${Number(until.slice(5, 7))}/${Number(until.slice(8, 10))} 起可以在同一個連結簽名。`
+      : '請詳細看完全部內容，確認沒有問題後在同一頁簽名。',
     '',
     signUrl(),
   ].join('\n');
@@ -83,11 +95,15 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   if (!signers.length || signers.some((s) => !s.signed_at || !s.sig_path)) return false;
 
   const pdfSigners: PdfSigner[] = [
-    { role: '出租人（甲方）', name: r.landlord_name, signedAt: taipeiStamp(r.landlord_signed_at), signature: await download(db, r.landlord_sig_path), evidence: ['以後台管理員帳號登入後簽署，並由系統送出續約書'] },
+    { role: '出租人（甲方）', name: r.landlord_name, signedAt: taipeiStamp(r.landlord_signed_at), signature: await download(db, r.landlord_sig_path), evidence: ['以後台管理員帳號登入後簽署，並由系統送出續約書'], details: partyDetails(r.landlord_info ?? {}, false) },
   ];
+  // 契約上的乙方（第一位承租人）排前面，其餘為丙方
+  const yi = /承租人：(.*)（以下簡稱乙方）/.exec(r.body)?.[1];
+  signers.sort((a, b) => Number(b.name === yi) - Number(a.name === yi));
   for (const s of signers) {
     pdfSigners.push({
-      role: '承租人（乙方）', name: s.name, signedAt: taipeiStamp(s.signed_at!), signature: await download(db, s.sig_path!),
+      role: s.name === yi || !yi ? '承租人（乙方）' : '同住人（丙方）', name: s.name, signedAt: taipeiStamp(s.signed_at!), signature: await download(db, s.sig_path!),
+      details: partyDetails(s, true),
       evidence: [
         `以已綁定本房之 LINE 帳號開啟（帳號末 6 碼 ${s.line_user_id?.slice(-6) ?? '—'}）`,
         '手機後四碼驗證通過、勾選同意電子簽署',
@@ -97,7 +113,9 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
     });
   }
   const now = new Date();
-  const pdf = await buildRenewalPdf({ renewalId: r.id, body: r.body, bodySha256: r.body_sha256, signers: pdfSigners, generatedAt: taipeiStamp(now) });
+  const ymd = taipeiToday(now);
+  const signedDate = `中華民國${Number(ymd.slice(0, 4)) - 1911}年${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
+  const pdf = await buildRenewalPdf({ renewalId: r.id, body: r.body, bodySha256: r.body_sha256, signers: pdfSigners, generatedAt: taipeiStamp(now), signedDate });
   const pdfPath = `${r.id}/contract.pdf`;
   const up = await db.storage.from(BUCKET).upload(pdfPath, pdf, { contentType: 'application/pdf', upsert: true });
   if (up.error) throw new Error(`PDF 存檔失敗：${up.error.message}`);
@@ -128,7 +146,7 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   const place = unit ? `${(unit.buildings as unknown as { name: string }).name} ${unit.room_no}` : '';
   const link = contractUrl(r.access_token);
   const period = `${r.start_date.replaceAll('-', '/')}～${r.end_date.replaceAll('-', '/')}`;
-  const tenantText = `【${place}】續約完成 ✅\n雙方都已簽名。\n租期：${period}\n月租金：${r.rent.toLocaleString('zh-TW')} 元\n\n續約書 PDF（請下載保存）：\n${link}`;
+  const tenantText = `【${place}】續約完成 ✅\n各方都已簽名。\n租期：${period}\n月租金：${r.rent.toLocaleString('zh-TW')} 元\n\n續約書 PDF（請下載保存）：\n${link}`;
   const { data: tenants } = await db.from('tenants').select('line_user_id, line_status').in('id', signers.map((s) => s.tenant_id));
   for (const t of tenants ?? []) if (t.line_user_id && t.line_status !== 'blocked') await pushText(t.line_user_id, tenantText);
   for (const a of await boundAdmins(db)) await pushText(a.line_user_id, `【續約完成】${place}\n${signers.map((s) => s.name).join('、')} 已簽名。\n租期：${period}，月租 ${r.rent.toLocaleString('zh-TW')} 元\n\nPDF：${link}`);

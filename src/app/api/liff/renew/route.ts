@@ -1,4 +1,4 @@
-import { parseSignature } from '@/core/renewal';
+import { parseParty, parseSignature } from '@/core/renewal';
 import { BUCKET, MAX_PHONE_ATTEMPTS, contractUrl, finalizeRenewal, type RenewalRow, type SignerRow } from '@/lib/renewal';
 import { tenantFromRequest } from '@/lib/tenant-context';
 
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   const ctx = await tenantFromRequest(req);
   if (ctx instanceof Response) return ctx;
   const { db, tenant } = ctx;
-  let input: { renewalId?: string; bodySha256?: string; phoneLast4?: string; agree?: boolean; signature?: string };
+  let input: { renewalId?: string; bodySha256?: string; phoneLast4?: string; agree?: boolean; signature?: string; party?: Record<string, unknown> };
   try { input = await req.json(); } catch { return err('資料格式錯誤'); }
 
   const r = await latest(ctx);
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
   if (!me) return err('您不是這份續約書的簽署人，請聯絡管理員');
   if (me.signed_at) return err('您已經簽過了');
   if (me.failed_attempts >= MAX_PHONE_ATTEMPTS) return err('手機後四碼輸入錯誤太多次，已暫停簽名，請聯絡管理員');
-  if (input.agree !== true) return err('請勾選同意以電子方式簽署');
+  if (input.agree !== true) return err('請勾選確認已看完契約內容並同意簽署');
 
   const { data: t } = await db.from('tenants').select('phone_last4').eq('id', tenant.id).single();
   if (!t?.phone_last4) return err('系統沒有您的手機後四碼，請聯絡管理員補登後再簽');
@@ -61,6 +61,8 @@ export async function POST(req: Request) {
     const left = MAX_PHONE_ATTEMPTS - me.failed_attempts - 1;
     return err(left > 0 ? `手機後四碼不正確（還可以試 ${left} 次）` : '手機後四碼輸入錯誤太多次，已暫停簽名，請聯絡管理員');
   }
+  const party = parseParty(input.party ?? {}, true);
+  if (typeof party === 'string') return err(party);
   const sig = parseSignature(String(input.signature ?? ''));
   if (typeof sig === 'string') return err(sig);
 
@@ -68,7 +70,7 @@ export async function POST(req: Request) {
   const up = await db.storage.from(BUCKET).upload(path, sig, { contentType: 'image/png', upsert: true });
   if (up.error) return err('簽名儲存失敗，請稍後再試', 500);
   const { data: saved } = await db.from('lease_renewal_signers').update({
-    signed_at: new Date().toISOString(), sig_path: path,
+    signed_at: new Date().toISOString(), sig_path: path, ...party,
     line_user_id: (await db.from('tenants').select('line_user_id').eq('id', tenant.id).single()).data?.line_user_id ?? null,
     ip: (req.headers.get('x-forwarded-for') ?? '').split(',')[0]!.trim() || null,
     user_agent: (req.headers.get('user-agent') ?? '').slice(0, 300) || null,
