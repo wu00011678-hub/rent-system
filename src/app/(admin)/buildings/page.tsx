@@ -69,7 +69,7 @@ export default async function BuildingsPage() {
             </div>
           )}
         </form>
-        {fd.ready && (
+        {fd.ready && (b.name === '北成路' || fa) && (
         <form action={updateFloorBankAccount} className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-sky-200 bg-white p-4 shadow-sm">
           <div>
             <h3 className="font-bold text-navy-800">{b.name}・分樓層帳戶（選填）</h3>
