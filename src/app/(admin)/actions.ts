@@ -70,6 +70,18 @@ export async function updateBankAccount(form: FormData) {
   revalidatePath('/');
 }
 
+/** 契約地址（線上續約契約第一條）：只限擁有者。 */
+export async function updateBuildingAddress(form: FormData) {
+  const me = await requireOwner();
+  const id = str(form, 'building_id'), address = str(form, 'address').slice(0, 200);
+  const db = await createClient();
+  const { data: before } = await db.from('buildings').select('address').eq('id', id).single();
+  const { error } = await db.from('buildings').update({ address: address || null }).eq('id', id);
+  if (error) throw new Error(error.message.includes('address') ? '請先在 Supabase 執行 07_contract_template.sql' : error.message);
+  await audit(createAdminClient(), me.id, 'building.address', id, before, { address });
+  revalidatePath('/buildings');
+}
+
 const SETTING_PARSERS: Record<string, (v: string) => unknown> = {
   electric_rate: (v) => positive(v),
   water_rate: (v) => (v === '' ? null : positive(v)),

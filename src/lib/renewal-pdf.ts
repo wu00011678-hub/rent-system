@@ -26,8 +26,8 @@ export interface RenewalPdfInput {
 const A4 = { w: 595.28, h: 841.89 };
 const M = 56;
 /** 版面上固定文字（子集化時一定要包含）。 */
-const LABELS = '立約人簽署時間電子紀錄文件編號續約書全文指紋說明雙方時系統均比對上列確認內容與本完全相同產生第頁、，。：（）／・';
-const INK = rgb(0.1, 0.12, 0.2), GREY = rgb(0.4, 0.42, 0.48);
+const LABELS = '立契約人簽署時間電子紀錄文件編號續約書全文指紋說明雙方時系統均比對上列確認內容與本完全相同產生第頁、，。：（）／・';
+const INK = rgb(0.1, 0.12, 0.2), NAVY = rgb(0.12, 0.2, 0.42), GREY = rgb(0.4, 0.42, 0.48);
 
 /** 依實際字寬斷行（中文可在任意字之間斷行）。 */
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -53,7 +53,7 @@ export async function buildRenewalPdf(input: RenewalPdfInput): Promise<Uint8Arra
   for (let c = 0x20; c < 0x7f; c++) used.add(String.fromCharCode(c));
   const ttf = await subsetFont(await readFile(FONT_PATH), [...used].join(''), { targetFormat: 'truetype' });
   const font = await doc.embedFont(ttf, { subset: false, features: { locl: false, frac: false, numr: false, dnom: false } });
-  doc.setTitle('房屋租賃續約書');
+  doc.setTitle(input.body.split('\n')[0]!.replace(/^# /, ''));
   doc.setCreator('租務管理系統');
   doc.setCreationDate(new Date());
 
@@ -71,32 +71,34 @@ export async function buildRenewalPdf(input: RenewalPdfInput): Promise<Uint8Arra
     }
   };
 
-  // 本文：第一行為標題（置中、大字）
-  const [title, ...rest] = input.body.split('\n');
-  const tw = font.widthOfTextAtSize(title!, 20);
-  page.drawText(title!, { x: (A4.w - tw) / 2, y: y - 20, size: 20, font, color: INK });
-  y -= 44;
-  for (const para of rest) {
-    if (!para) { y -= 8; continue; }
-    // 條款「一、」之後的續行縮排對齊
-    const m = /^([一二三四五六七八九十]+、)/.exec(para);
-    if (m) {
-      const indent = font.widthOfTextAtSize(m[1]!, 12);
-      const lines = wrap(para.slice(m[1]!.length), font, 12, width - indent);
-      lines.forEach((l, i) => {
-        ensure(20);
-        if (i === 0) page.drawText(m[1]!, { x: M, y: y - 12, size: 12, font, color: INK });
-        page.drawText(l, { x: M + indent, y: y - 12, size: 12, font, color: INK });
-        y -= 20;
-      });
-      y -= 4;
-    } else text(para);
-  }
+  // 本文：# 標題（置中）、## 小標、條文與 ※＊ 開頭段落續行縮排（版面標記見 core/lease-template.ts）
+  const lines = input.body.split('\n');
+  lines.forEach((para, idx) => {
+    if (para.startsWith('# ')) {
+      const t = para.slice(2);
+      if (idx > 0) newPage();
+      const w = font.widthOfTextAtSize(t, 18);
+      page.drawText(t, { x: (A4.w - w) / 2, y: y - 18, size: 18, font, color: INK });
+      y -= 38;
+      return;
+    }
+    if (para.startsWith('## ')) { y -= 6; ensure(40); text(para.slice(3), 13, NAVY, 0, 22); return; }
+    const m = /^(第[一二三四五六七八九十百]+條：|[※＊])/.exec(para);
+    const prefix = m?.[1] ?? '';
+    const indent = prefix ? font.widthOfTextAtSize(prefix, 11) : 0;
+    wrap(para.slice(prefix.length), font, 11, width - indent).forEach((l, i) => {
+      ensure(18);
+      if (i === 0 && prefix) page.drawText(prefix, { x: M, y: y - 11, size: 11, font, color: INK });
+      page.drawText(l, { x: M + indent, y: y - 11, size: 11, font, color: INK });
+      y -= 18;
+    });
+    y -= 3;
+  });
 
   // 簽名欄
   y -= 16;
   ensure(30);
-  page.drawText('立約人', { x: M, y: y - 14, size: 14, font, color: INK });
+  page.drawText('立契約人', { x: M, y: y - 14, size: 14, font, color: INK });
   y -= 30;
   const images: PDFImage[] = [];
   for (const s of input.signers) images.push(await doc.embedPng(s.signature));

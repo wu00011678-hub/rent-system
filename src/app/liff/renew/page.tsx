@@ -66,7 +66,7 @@ export default function RenewPage() {
 
   return (
     <Shell>
-      <Header sub="續約書" title={d.place} />
+      <Header sub="續約契約" title={d.place} />
       {r.status === 'signed' && (
         <div className="rounded-2xl bg-emerald-50 p-4 text-emerald-800">
           <div className="font-bold">✓ 續約已完成，雙方都已簽名</div>
@@ -75,9 +75,12 @@ export default function RenewPage() {
       )}
 
       <article className="rounded-2xl bg-white p-4 text-[15px] leading-7 shadow-sm">
-        {r.body.split('\n').map((line, i) => i === 0
-          ? <h1 key={i} className="mb-2 text-center text-xl font-bold">{line}</h1>
-          : line ? <p key={i} className={/^[一二三四五六七八九十]+、/.test(line) ? 'mt-2 pl-8 -indent-8' : ''}>{line}</p> : <div key={i} className="h-2" />)}
+        {r.body.split('\n').map((line, i) => {
+          if (line.startsWith('# ')) return <h1 key={i} className={`mb-2 text-center text-xl font-bold ${i ? 'mt-8 border-t border-slate-200 pt-6' : ''}`}>{line.slice(2)}</h1>;
+          if (line.startsWith('## ')) return <h2 key={i} className="mt-4 font-bold text-navy-800">{line.slice(3)}</h2>;
+          if (!line) return <div key={i} className="h-2" />;
+          return <p key={i} className={/^(第[一二三四五六七八九十百]+條：|[※＊])/.test(line) ? 'mt-1' : ''}>{line}</p>;
+        })}
         <div className="mt-4 flex items-center gap-3 border-t border-slate-100 pt-3">
           <span className="text-sm text-slate-500">甲方簽名</span>
           {r.landlordSig && <img src={r.landlordSig} alt="甲方簽名" className="h-14" />}
@@ -96,7 +99,7 @@ export default function RenewPage() {
         <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="text-lg font-bold text-navy-800">承租人簽名</h2>
           <label className="flex items-start gap-3"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-6 shrink-0" />
-            <span>我已詳細閱讀上方續約書全部內容，同意以電子方式簽署，電子簽名與親筆簽名有相同效力。</span></label>
+            <span>我已詳細閱讀上方契約及特約條款、點交附件全部內容，同意以電子方式簽署，電子簽名與親筆簽名有相同效力。</span></label>
           <label className="flex flex-col gap-1"><span className="font-medium">手機號碼後四碼（確認本人）</span>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="numeric" maxLength={4} className={`${field} w-32 text-center tracking-widest`} /></label>
           <div className="flex flex-col gap-1"><span className="font-medium">簽名</span><SignaturePad onChange={setSig} /></div>

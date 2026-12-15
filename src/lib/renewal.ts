@@ -85,9 +85,12 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   const pdfSigners: PdfSigner[] = [
     { role: '出租人（甲方）', name: r.landlord_name, signedAt: taipeiStamp(r.landlord_signed_at), signature: await download(db, r.landlord_sig_path), evidence: ['以後台管理員帳號登入後簽署，並由系統送出續約書'] },
   ];
+  // 契約上的乙方（第一位承租人）排前面，其餘為丙方
+  const yi = /承租人：(.*)（以下簡稱乙方）/.exec(r.body)?.[1];
+  signers.sort((a, b) => Number(b.name === yi) - Number(a.name === yi));
   for (const s of signers) {
     pdfSigners.push({
-      role: '承租人（乙方）', name: s.name, signedAt: taipeiStamp(s.signed_at!), signature: await download(db, s.sig_path!),
+      role: s.name === yi || !yi ? '承租人（乙方）' : '同住人（丙方）', name: s.name, signedAt: taipeiStamp(s.signed_at!), signature: await download(db, s.sig_path!),
       evidence: [
         `以已綁定本房之 LINE 帳號開啟（帳號末 6 碼 ${s.line_user_id?.slice(-6) ?? '—'}）`,
         '手機後四碼驗證通過、勾選同意電子簽署',
@@ -128,7 +131,7 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   const place = unit ? `${(unit.buildings as unknown as { name: string }).name} ${unit.room_no}` : '';
   const link = contractUrl(r.access_token);
   const period = `${r.start_date.replaceAll('-', '/')}～${r.end_date.replaceAll('-', '/')}`;
-  const tenantText = `【${place}】續約完成 ✅\n雙方都已簽名。\n租期：${period}\n月租金：${r.rent.toLocaleString('zh-TW')} 元\n\n續約書 PDF（請下載保存）：\n${link}`;
+  const tenantText = `【${place}】續約完成 ✅\n各方都已簽名。\n租期：${period}\n月租金：${r.rent.toLocaleString('zh-TW')} 元\n\n續約書 PDF（請下載保存）：\n${link}`;
   const { data: tenants } = await db.from('tenants').select('line_user_id, line_status').in('id', signers.map((s) => s.tenant_id));
   for (const t of tenants ?? []) if (t.line_user_id && t.line_status !== 'blocked') await pushText(t.line_user_id, tenantText);
   for (const a of await boundAdmins(db)) await pushText(a.line_user_id, `【續約完成】${place}\n${signers.map((s) => s.name).join('、')} 已簽名。\n租期：${period}，月租 ${r.rent.toLocaleString('zh-TW')} 元\n\nPDF：${link}`);

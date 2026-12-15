@@ -2,6 +2,7 @@ import { SubmitButton } from '@/app/SubmitButton';
 import { SignaturePad } from '@/app/SignaturePad';
 import { taipeiToday } from '@/core/dates';
 import { defaultRenewalPeriod } from '@/core/renewal';
+import { HANDOVER_ITEMS } from '@/core/lease-template';
 import type { TenantRow } from '@/lib/data';
 import { money, rocDate } from '@/lib/format';
 import { contractUrl, taipeiStamp, type RenewalRow, type SignerRow } from '@/lib/renewal';
@@ -34,6 +35,9 @@ export async function RenewalSection(p: Props) {
   const open = renewals.find((r) => r.status === 'sent');
   const done = renewals.filter((r) => r.status === 'signed');
   const { data: last } = await db.from('lease_renewals').select('landlord_name').order('sent_at', { ascending: false }).limit(1).maybeSingle();
+  const lastHere = renewals[0] as (RenewalRow & { handover?: string[] | null }) | undefined; // 這間房上次勾的點交物品
+  const { data: unitRow } = await db.from('units').select('buildings(name, address)').eq('id', p.unitId).single();
+  const bld = unitRow?.buildings as unknown as { name: string; address: string | null } | undefined;
   const today = taipeiToday();
   const def = defaultRenewalPeriod(p.currentEnd, today);
   const unbound = p.tenants.filter((t) => !t.line_user_id);
@@ -42,7 +46,7 @@ export async function RenewalSection(p: Props) {
   return (
     <section id="renewal" className={card}>
       <h2 className="mb-1 text-lg font-bold text-navy-800">線上續約</h2>
-      <p className="mb-3 text-sm text-slate-500">您先簽名送出，租客在 LINE 收到續約書，3 天審閱期後簽名。雙方都簽完，系統自動產生 PDF 傳給雙方，並建立新合約。</p>
+      <p className="mb-3 text-sm text-slate-500">契約條文照北成路紙本合約與特約條款。您先簽名送出，租客在 LINE 收到續約書，3 天審閱期後簽名。雙方都簽完，系統自動產生 PDF 傳給雙方，並建立新合約。</p>
 
       {open && (
         <div className="mb-4 flex flex-col gap-3 rounded-xl border border-orange-200 bg-orange-50 p-3">
@@ -88,11 +92,19 @@ export async function RenewalSection(p: Props) {
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約開始日</span><input type="date" name="start_date" defaultValue={def.start} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約到期日</span><input type="date" name="end_date" defaultValue={def.end} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={p.currentRent || ''} required className={input} /></label>
-            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金（空白＝依原契約）</span><input name="deposit" inputMode="numeric" defaultValue={p.currentDeposit ?? ''} className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={p.currentDeposit ?? ''} className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">出租人（甲方）姓名</span><input name="landlord_name" defaultValue={last?.landlord_name ?? ''} required className={input} /></label>
-            <label className="flex flex-col gap-1 md:col-span-3"><span className="text-sm text-slate-500">其他約定事項（選填，會寫進續約書）</span>
-              <textarea name="extra_terms" rows={2} maxLength={1000} className={input} placeholder="例如：自續約起租金調整為 8,500 元；冷氣每年清洗一次由甲方負擔" /></label>
-            <p className="text-sm text-slate-600 md:col-span-3">承租人（乙方）：{p.tenants.map((t) => t.name).join('、')}（每位都要簽名）</p>
+            <p className="text-sm text-slate-600 md:col-span-3">契約地址：{bld?.address
+              ? bld.address
+              : <span className="text-red-700">尚未填寫，請先到「棟別」頁填 {bld?.name} 的契約地址</span>}</p>
+            <fieldset className="md:col-span-3"><legend className="text-sm text-slate-500">點交附件：這間房有的物品（會打 ■）</legend>
+              <div className="mt-1 grid grid-cols-2 gap-2 md:grid-cols-4">
+                {HANDOVER_ITEMS.map((i) => (
+                  <label key={i.name} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="handover" value={i.name} defaultChecked={lastHere?.handover?.includes(i.name) ?? false} className="size-5" />{i.name}</label>
+                ))}
+              </div></fieldset>
+            <p className="text-sm text-slate-600 md:col-span-3">承租人：{p.tenants.map((t, i) => `${t.name}（${i === 0 ? '乙方' : '丙方'}）`).join('、')}，每位都要簽名。契約條文照您的紙本合約，只帶入上面的資料。</p>
             <div className="md:col-span-3"><span className="text-sm text-slate-500">甲方簽名</span><SignaturePad name="landlord_sig" /></div>
             <label className="flex items-center gap-2 md:col-span-3"><input type="checkbox" required className="size-5" />我已確認以上內容，簽名並傳給租客</label>
             <div className="md:col-span-3"><SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">簽名並送出續約書</SubmitButton></div>
