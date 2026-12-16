@@ -2,20 +2,22 @@ import Link from 'next/link';
 import { activeLease, compareRoom, getBills, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { paymentMarks } from '@/lib/payment-dates';
 import { PeriodPicker } from '../PeriodPicker';
 import { PhotosZipButton } from './PhotosZipButton';
 
-/** 本月各帳單的匯款截圖（已繳清的也看得到）：bill_id → 簽章網址（10 分鐘）。 */
+/** 本月各帳單的匯款回報：日期（對存摺用）＋截圖簽章網址（10 分鐘；已繳清的也看得到）。 */
 async function proofLinks(billIds: string[]) {
-  const out = new Map<string, string[]>();
-  if (!billIds.length) return out;
   const db = createAdminClient();
-  const { data } = await db.from('payments').select('bill_id, proof_path').in('bill_id', billIds).not('proof_path', 'is', null).order('submitted_at');
-  const rows = (data ?? []) as { bill_id: string; proof_path: string }[];
-  if (!rows.length) return out;
-  const { data: s } = await db.storage.from('payment-proofs').createSignedUrls(rows.map((r) => r.proof_path), 600);
-  const url = new Map((s ?? []).filter((x) => x.path && x.signedUrl).map((x) => [x.path!, x.signedUrl]));
-  for (const r of rows) { const u = url.get(r.proof_path); if (u) out.set(r.bill_id, [...(out.get(r.bill_id) ?? []), u]); }
+  const marks = await paymentMarks(db, billIds);
+  const paths = [...marks.values()].flat().map((m) => m.proof_path).filter((p): p is string => !!p);
+  const url = new Map<string, string>();
+  if (paths.length) {
+    const { data: s } = await db.storage.from('payment-proofs').createSignedUrls(paths, 600);
+    for (const x of s ?? []) if (x.path && x.signedUrl) url.set(x.path, x.signedUrl);
+  }
+  const out = new Map<string, { date: string; url?: string }[]>();
+  for (const [id, ms] of marks) out.set(id, ms.map((m) => ({ date: m.date, url: m.proof_path ? url.get(m.proof_path) : undefined })));
   return out;
 }
 
@@ -47,7 +49,10 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
         const totalSum = rows.reduce((a, u) => a + (billByUnit.get(u.id)?.total ?? 0), 0);
         return (
           <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
-            <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{rocPeriod(period)}{b.name}租金明細</h2>
+            <div className="mb-2 flex flex-wrap items-start justify-between gap-2 px-1">
+              <h2 className="text-lg font-bold text-navy-800">{rocPeriod(period)}{b.name}租金明細</h2>
+              <PhotosZipButton period={period} label={rocPeriod(period)} building={{ id: b.id, name: b.name }} small />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
                 <thead className="bg-navy-50 text-left text-navy-700">
@@ -76,8 +81,11 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                         <td className="px-2 py-2 text-right">{bill?.carry_over ? money(bill.carry_over) : ''}</td>
                         <td className="px-2 py-2 text-right font-bold">{bill ? money(bill.total) : ''}</td>
                         <td className="px-2 py-2">{bill && <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}
-                          {bill && proofs.get(bill.id)?.map((u, i) => (
-                            <a key={u} href={u} target="_blank" rel="noreferrer" className="ml-1 whitespace-nowrap text-xs text-brand-600 underline">看截圖{i ? i + 1 : ''}</a>
+                          {bill && proofs.get(bill.id)?.map((p, i) => (
+                            <div key={i} className="whitespace-nowrap text-xs text-slate-600">
+                              {rocDate(p.date)} 匯款
+                              {p.url && <a href={p.url} target="_blank" rel="noreferrer" className="ml-1 text-brand-600 underline">看截圖</a>}
+                            </div>
                           ))}</td>
                         <td className="max-w-48 px-2 py-2 text-slate-600">{bill?.note}</td>
                         <td className="px-2 py-2">{subsidy ? '有' : ''}</td>

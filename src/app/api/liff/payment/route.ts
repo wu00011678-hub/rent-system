@@ -8,10 +8,13 @@ export async function GET(req: Request) {
   const ctx = await tenantFromRequest(req);
   if (ctx instanceof Response) return ctx;
   const { db, unit, period } = ctx;
-  // 本月帳單；若本月尚未出帳，取最近一張未繳清的
-  const { data: bills } = await db.from('bills').select('id, period, total, paid_amount, status').eq('unit_id', unit.id)
-    .lte('period', period).order('period', { ascending: false }).limit(3);
-  const bill = (bills ?? []).find((b) => b.period === period) ?? (bills ?? []).find((b) => b.status !== 'paid') ?? null;
+  // 前幾個月還沒繳的先繳（拖到下個月才匯款時，截圖要歸到原本那個月）；都繳清了才是本月帳單；本月尚未出帳時取最近一張未繳清的
+  const { data: bills } = await db.from('bills').select('id, period, total, paid_amount, status, reminders_paused').eq('unit_id', unit.id)
+    .neq('kind', 'final').lte('period', period).order('period', { ascending: false }).limit(6);
+  const xs = bills ?? [];
+  const overdue = xs.filter((b) => b.period < period && !b.reminders_paused && (b.status === 'issued' || b.status === 'partial')).at(-1);
+  const pick = overdue ?? xs.find((b) => b.period === period) ?? xs.find((b) => b.status !== 'paid') ?? null;
+  const bill = pick && { id: pick.id, period: pick.period, total: pick.total, paid_amount: pick.paid_amount, status: pick.status };
   return Response.json({ building: unit.building.name, roomNo: unit.room_no, name: ctx.tenant.name, bank: unit.building, bill });
 }
 

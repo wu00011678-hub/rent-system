@@ -1,3 +1,5 @@
+import { getSetting } from '@/lib/tenant-context';
+import { dayOfMonth, taipeiToday } from '@/core/dates';
 import { SubmitButton } from '@/app/SubmitButton';
 import { compareRoom, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, rocPeriod } from '@/lib/format';
@@ -21,10 +23,12 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
   const [buildings, units, { data: bills }, { data: meters }] = await Promise.all([
     getBuildings(), getUnits(),
     db.from('bills').select('unit_id, period, curr_reading').lte('period', period),
-    db.from('meter_readings').select('unit_id, period, reading, submitted_at, photo_path, flag').eq('meter_type', 'electric').lte('period', period),
+    db.from('meter_readings').select('unit_id, period, reading, submitted_at, submitted_by, photo_path, flag').eq('meter_type', 'electric').lte('period', period),
   ]);
+  const uploadWin = await getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 });
+  const isLate = (submittedAt: string) => dayOfMonth(taipeiToday(new Date(submittedAt))) > uploadWin.to;
   const prevMap = latestByUnit(bills ?? [], meters ?? [], period);
-  const thisMonth = new Map<string, { reading: number; photo_path: string | null; flag: string }>();
+  const thisMonth = new Map<string, { reading: number; photo_path: string | null; flag: string; submitted_at: string; submitted_by: string | null }>();
   for (const m of [...(meters ?? [])].sort((a, b) => a.submitted_at.localeCompare(b.submitted_at))) {
     if (m.period === period) thisMonth.set(m.unit_id, m);
   }
@@ -71,6 +75,7 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
                       {stale && <div className="text-sm text-orange-700">尚無{rocPeriod(last)}度數{prev && `（最近一次：${prev.reading}，${rocPeriod(prev.period)}）`}</div>}
                       <div className="text-sm text-slate-500">
                         本月上傳：{now ? <>{now.reading}{prev && ` ・用電 ${now.reading - prev.reading} 度`}{now.flag === 'abnormal' && <span className="ml-1 text-red-600">用電異常</span>}
+                          {now.submitted_by && isLate(now.submitted_at) && <span className="ml-1 text-orange-600">逾期（{Number(taipeiToday(new Date(now.submitted_at)).slice(8))} 日上傳）</span>}
                           {now.photo_path && signed.get(now.photo_path) && <a href={signed.get(now.photo_path)} target="_blank" rel="noreferrer" className="ml-2 text-brand-600 underline">看照片</a>}</> : '尚未上傳'}
                       </div>
                     </div>

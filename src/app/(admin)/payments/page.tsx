@@ -1,6 +1,7 @@
 import { SubmitButton } from '@/app/SubmitButton';
 import { requireAdmin } from '@/lib/auth';
-import { money, rocPeriod, STATUS_LABEL } from '@/lib/format';
+import { money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
+import { taipeiToday } from '@/core/dates';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { confirmPayment, markPeriodPaid, rejectPayment } from './actions';
@@ -41,7 +42,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       </div>
       {b.payments.filter((p) => !p.confirmed_at).map((p) => (
         <div key={p.id} className="rounded-lg bg-orange-50 p-2 text-sm">
-          租客回報 {money(p.amount)} 元（{p.submitted_at.slice(0, 10)}）
+          {rocDate(taipeiToday(new Date(p.submitted_at)))} 匯款 {money(p.amount)} 元
           {p.proof_path && signed.get(p.proof_path) && <a href={signed.get(p.proof_path)} target="_blank" rel="noreferrer" className="ml-2 text-brand-600 underline">看截圖</a>}
           {p.proof_text && <pre className="mt-1 whitespace-pre-wrap font-sans text-slate-600">{p.proof_text}</pre>}
         </div>

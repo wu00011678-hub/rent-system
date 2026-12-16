@@ -16,6 +16,6 @@ export async function GET(req: Request) {
   const d = dayOfMonth(today);
   return Response.json({
     name: ctx.tenant.name, building: unit.building.name, roomNo: unit.room_no, isShop: unit.type === 'shop',
-    period, prevReading: prev, rate, bill, uploadOpen: d >= window.from && d <= window.to, window,
+    period, prevReading: prev, rate, bill, uploadOpen: d >= window.from, late: d > window.to, window,
   });
 }
