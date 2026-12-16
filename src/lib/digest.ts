@@ -2,6 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { push } from './line/client';
+import { findPending, formatPending, type PendingBill, type PendingUnit } from './pending';
 
 export function siteUrl() {
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -36,12 +37,36 @@ export async function buildDigest(db: SupabaseClient, since: Date): Promise<Dige
   if (n(bound)) lines.push(`・新綁定 LINE ${n(bound)} 位`);
   if (n(renewals)) lines.push(`・續約回覆 ${n(renewals)} 則`);
   const today = taipeiToday();
+  lines.push(...await pendingLines(db, today));
   const d = new Date(`${today}T00:00:00Z`);
   const title = `【管理摘要】${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}（${WEEK[d.getUTCDay()]}）`;
   return {
     hasContent: lines.length > 0,
     text: lines.length ? `${title}\n${lines.join('\n')}\n\n後台：${siteUrl()}` : `${title}\n今天沒有需要處理的事項。`,
   };
+}
+
+/** 已綁定 LINE 的房間中，還沒上傳電表／還沒匯款的名單（見 pending.ts）。 */
+async function pendingLines(db: SupabaseClient, today: string): Promise<string[]> {
+  const { data: ts } = await db.from('tenants').select('name, unit_id, units(id, room_no, type, buildings(name))')
+    .eq('is_active', true).not('line_user_id', 'is', null);
+  type T = { name: string; unit_id: string; units: { id: string; room_no: string; type: string; buildings: { name: string } } };
+  const units = new Map<string, PendingUnit>();
+  for (const t of (ts ?? []) as unknown as T[]) {
+    const u = units.get(t.unit_id) ?? { id: t.unit_id, building: t.units.buildings.name, room_no: t.units.room_no, type: t.units.type, names: [] };
+    u.names.push(t.name);
+    units.set(t.unit_id, u);
+  }
+  if (!units.size) return [];
+  const ids = [...units.keys()];
+  const period = today.slice(0, 7);
+  const [bills, reads] = await Promise.all([
+    db.from('bills').select('unit_id, period, status, kind, total, paid_amount, reminders_paused')
+      .in('unit_id', ids).in('status', ['draft', 'issued', 'partial']).lte('period', period),
+    db.from('meter_readings').select('unit_id').in('unit_id', ids).eq('period', period).eq('meter_type', 'electric'),
+  ]);
+  const p = findPending({ today, units: [...units.values()], bills: (bills.data ?? []) as PendingBill[], readUnitIds: new Set((reads.data ?? []).map((r) => r.unit_id as string)) });
+  return formatPending(p, today);
 }
 
 export async function boundAdmins(db: SupabaseClient) {
