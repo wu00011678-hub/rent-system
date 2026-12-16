@@ -2,6 +2,8 @@ import { requireAdmin } from '@/lib/auth';
 import { activeLease, compareRoom, getBills, getBuildings, getUnits } from '@/lib/data';
 import { buildMonthlyWorkbook, type ExportSheet } from '@/lib/export';
 import { isPeriod, rocDate, rocPeriod } from '@/lib/format';
+import { paymentMarks } from '@/lib/payment-dates';
+import { createAdminClient } from '@/lib/supabase/admin';
 
 export async function GET(req: Request) {
   await requireAdmin();
@@ -9,6 +11,10 @@ export async function GET(req: Request) {
   if (!isPeriod(period)) return new Response('月份格式為 YYYY-MM', { status: 400 });
   const [buildings, units, bills] = await Promise.all([getBuildings(), getUnits(), getBills(period)]);
   const billByUnit = new Map(bills.map((b) => [b.unit_id, b]));
+  const marks = await paymentMarks(createAdminClient(), bills.map((b) => b.id));
+  // 備註後面加上租客匯款日（遲繳仍記在原月份，對存摺用）
+  const noteOf = (b: (typeof bills)[number] | undefined) => !b ? '' :
+    [b.note, ...(marks.get(b.id) ?? []).map((m) => `${rocDate(m.date)}匯款`)].filter(Boolean).join('；');
 
   const sheets: ExportSheet[] = buildings.map((b) => ({
     building: b.name,
@@ -20,7 +26,7 @@ export async function GET(req: Request) {
         label, startDate: rocDate(lease?.start_date), endDate: rocDate(lease?.end_date),
         rent: bill?.rent ?? null, prev: bill?.prev_reading ?? null, curr: bill?.curr_reading ?? null,
         electricity: bill ? bill.electricity : null, carryOver: bill ? bill.carry_over : null, total: bill?.total ?? null,
-        note: bill?.note ?? '', subsidy: active.some((t) => t.has_subsidy),
+        note: noteOf(bill), subsidy: active.some((t) => t.has_subsidy),
       };
     }),
   }));
