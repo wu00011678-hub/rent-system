@@ -4,7 +4,7 @@ import { compressImage, useLiff } from '../useLiff';
 
 interface Me {
   name: string; building: string; roomNo: string; isShop: boolean; period: string; prevReading: number | null; rate: number;
-  uploadOpen: boolean; window: { from: number; to: number };
+  uploadOpen: boolean; late?: boolean; window: { from: number; to: number };
   bill: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: string; curr_reading: number | null; deposit?: number } | null;
 }
 interface Result { kwh: number | null; electricity: number; total: number; abnormal: boolean; needsAdmin: boolean; reading: number; prevReading: number | null }
@@ -99,6 +99,7 @@ export default function MeterPage() {
         : !me.uploadOpen ? <p className="rounded-xl bg-orange-50 p-4 text-orange-800">開放上傳時間為每月 {me.window.from}～{me.window.to} 日。如需補登請聯絡管理員。</p>
         : (
         <form onSubmit={submit} className="flex flex-col gap-4 rounded-2xl bg-white p-4 shadow-sm">
+          {me.late && !me.bill?.curr_reading && <p className="rounded-xl bg-orange-50 p-3 text-orange-800">已超過每月 {me.window.to} 日的上傳期限，請盡快補傳（本月底前）。</p>}
           <div className="flex justify-between text-slate-600"><span>上期度數</span><span className="text-lg font-medium text-slate-900">{me.prevReading ?? '（待管理員確認）'}</span></div>
           <label className="flex flex-col gap-1">
             <span className="font-medium">本期度數</span>

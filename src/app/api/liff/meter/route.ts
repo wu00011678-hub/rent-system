@@ -20,7 +20,8 @@ export async function POST(req: Request) {
 
   const window = await getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 });
   const d = dayOfMonth(today);
-  if (d < window.from || d > window.to) return err(`電表度數開放上傳時間為每月 ${window.from}～${window.to} 日，如需補登請聯絡管理員`);
+  // 每月 from～to 日上傳；過了 to 日仍可補傳到月底（後台標示「逾期」），跨月就只能由管理員補登
+  if (d < window.from) return err(`電表度數開放上傳時間為每月 ${window.from}～${window.to} 日`);
 
   const form = await req.formData();
   const reading = Number(String(form.get('reading') ?? '').replace(/,/g, ''));
