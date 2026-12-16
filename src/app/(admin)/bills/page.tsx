@@ -1,7 +1,23 @@
 import Link from 'next/link';
 import { activeLease, compareRoom, getBills, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { PeriodPicker } from '../PeriodPicker';
+import { PhotosZipButton } from './PhotosZipButton';
+
+/** 本月各帳單的匯款截圖（已繳清的也看得到）：bill_id → 簽章網址（10 分鐘）。 */
+async function proofLinks(billIds: string[]) {
+  const out = new Map<string, string[]>();
+  if (!billIds.length) return out;
+  const db = createAdminClient();
+  const { data } = await db.from('payments').select('bill_id, proof_path').in('bill_id', billIds).not('proof_path', 'is', null).order('submitted_at');
+  const rows = (data ?? []) as { bill_id: string; proof_path: string }[];
+  if (!rows.length) return out;
+  const { data: s } = await db.storage.from('payment-proofs').createSignedUrls(rows.map((r) => r.proof_path), 600);
+  const url = new Map((s ?? []).filter((x) => x.path && x.signedUrl).map((x) => [x.path!, x.signedUrl]));
+  for (const r of rows) { const u = url.get(r.proof_path); if (u) out.set(r.bill_id, [...(out.get(r.bill_id) ?? []), u]); }
+  return out;
+}
 
 const STATUS_COLOR: Record<string, string> = {
   paid: 'bg-emerald-100 text-emerald-800', submitted: 'bg-orange-100 text-orange-800',
@@ -14,12 +30,16 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
   const period = isPeriod(sp.period) ? sp.period : currentPeriod();
   const [buildings, units, bills] = await Promise.all([getBuildings(), getUnits(), getBills(period)]);
   const billByUnit = new Map(bills.map((b) => [b.unit_id, b]));
+  const proofs = await proofLinks(bills.map((b) => b.id));
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PeriodPicker path="/bills" period={period} />
-        <a href={`/api/export/monthly?period=${period}`} className="rounded-xl bg-brand-500 px-4 py-2 font-bold text-white">匯出 {rocPeriod(period)} .xlsx</a>
+        <div className="flex flex-wrap items-start gap-2">
+          <PhotosZipButton period={period} label={rocPeriod(period)} />
+          <a href={`/api/export/monthly?period=${period}`} className="rounded-xl bg-brand-500 px-4 py-2 font-bold text-white">匯出 {rocPeriod(period)} .xlsx</a>
+        </div>
       </div>
       {buildings.map((b) => {
         const rows = units.filter((u) => u.building_id === b.id).sort((x, y) => compareRoom(x.room_no, y.room_no));
@@ -55,7 +75,10 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                         <td className="px-2 py-2 text-right">{bill ? money(bill.electricity) : ''}</td>
                         <td className="px-2 py-2 text-right">{bill?.carry_over ? money(bill.carry_over) : ''}</td>
                         <td className="px-2 py-2 text-right font-bold">{bill ? money(bill.total) : ''}</td>
-                        <td className="px-2 py-2">{bill && <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}</td>
+                        <td className="px-2 py-2">{bill && <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}
+                          {bill && proofs.get(bill.id)?.map((u, i) => (
+                            <a key={u} href={u} target="_blank" rel="noreferrer" className="ml-1 whitespace-nowrap text-xs text-brand-600 underline">看截圖{i ? i + 1 : ''}</a>
+                          ))}</td>
                         <td className="max-w-48 px-2 py-2 text-slate-600">{bill?.note}</td>
                         <td className="px-2 py-2">{subsidy ? '有' : ''}</td>
                       </tr>
