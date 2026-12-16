@@ -47,7 +47,10 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
         const totalSum = rows.reduce((a, u) => a + (billByUnit.get(u.id)?.total ?? 0), 0);
         return (
           <section key={b.id} className="rounded-2xl bg-white p-3 shadow-sm">
-            <h2 className="mb-2 px-1 text-lg font-bold text-navy-800">{rocPeriod(period)}{b.name}租金明細</h2>
+            <div className="mb-2 flex flex-wrap items-start justify-between gap-2 px-1">
+              <h2 className="text-lg font-bold text-navy-800">{rocPeriod(period)}{b.name}租金明細</h2>
+              <PhotosZipButton period={period} label={rocPeriod(period)} building={{ id: b.id, name: b.name }} small />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[960px] text-sm">
                 <thead className="bg-navy-50 text-left text-navy-700">
