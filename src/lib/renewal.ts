@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { siteUrl, boundAdmins } from './digest';
 import { push } from './line/client';
+import { linkLeaseTenants } from '@/lib/lease-tenants';
 import { buildRenewalPdf, type PdfSigner } from './renewal-pdf';
 
 export const BUCKET = 'contracts';
@@ -137,6 +138,7 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   const { data: lease, error } = await db.from('leases').insert(leaseRow).select('id').single();
   if (error) console.error('renewal lease insert failed', error.message);
   if (lease) await db.from('lease_renewals').update({ new_lease_id: lease.id }).eq('id', r.id);
+  if (lease) await linkLeaseTenants(db, [lease.id], signers.map((s) => s.tenant_id));
   if (startsNow) await db.from('units').update({ base_rent: r.rent, status: 'occupied' }).eq('id', r.unit_id);
   if (r.old_lease_id) await db.from('leases').update({ renewal_status: 'renewing' }).eq('id', r.old_lease_id);
   await db.from('audit_log').insert({ actor: null, action: 'lease.renewal_signed', target: r.id, after: { new_lease_id: lease?.id ?? null, pdf_sha256: pdfSha, starts_now: startsNow } });

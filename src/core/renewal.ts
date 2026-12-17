@@ -21,9 +21,9 @@ export function addYearsMinusOneDay(iso: string, years: number): string {
   return target.toISOString().slice(0, 10);
 }
 
-/** 預設續約期間：原約到期隔天起一年。 */
+/** 預設續約期間：原約到期隔天起一年（即使原約已過期也接在到期隔天，合約不中斷）。沒有原約才從今天起。 */
 export function defaultRenewalPeriod(oldEnd: string | null, today: string): { start: string; end: string } {
-  const start = oldEnd && oldEnd >= today ? addDays(oldEnd, 1) : today;
+  const start = oldEnd ? addDays(oldEnd, 1) : today;
   return { start, end: addYearsMinusOneDay(start, 1) };
 }
 
