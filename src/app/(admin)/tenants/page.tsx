@@ -26,7 +26,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-slate-500">一間房一張卡片。點房號進入房間管理：改姓名、退租、新租客、合約。</p>
+      <p className="text-sm text-slate-500">一間房一張卡片。點房號進入房間管理：改姓名、退租、新租客、合約。點租客姓名看這位租客的合約歷史。</p>
       <div className="flex flex-wrap gap-2">
         <Link href="/tenants" className={`rounded-full px-3 py-1 text-sm ${!filter ? 'bg-navy-700 text-white' : 'bg-white'}`}>全部</Link>
         {Object.entries(FILTERS).map(([k, v]) => (
@@ -52,7 +52,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
                     {list.map((t) => (
                       <li key={t.id} className="flex flex-wrap items-center gap-2 py-2">
                         <div className="min-w-28 flex-1">
-                          <div className="font-medium">{t.name}{t.is_manager_resident && '(管)'}{!t.is_active && <span className="ml-1 text-sm text-slate-500">（已退租）</span>}</div>
+                          <div className="font-medium"><Link href={`/tenants/${t.id}`} className="text-navy-800 underline decoration-slate-300 underline-offset-4">{t.name}</Link>{t.is_manager_resident && '(管)'}{!t.is_active && <span className="ml-1 text-sm text-slate-500">（已退租）</span>}</div>
                           <div className="flex flex-wrap gap-1 pt-1">
                             {t.is_active && <span className="rounded-full bg-navy-100 px-2 py-0.5 text-xs text-navy-700">{t.is_primary_contact ? '主要聯絡人' : '共同承租人'}</span>}
                             {lineBadge(t)}
