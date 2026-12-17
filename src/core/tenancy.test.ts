@@ -71,3 +71,14 @@ describe('入住首期帳單文字', () => {
     expect(t).toContain('應繳總額：21,135 元');
   });
 });
+
+describe('線下收款更正', () => {
+  it('之前未繳改 0、本月已繳填 5300', () => {
+    const r = settleMoveOut({ moveOutDate: '2026-12-17', rent: 5300, deposit: 10600, rate: 5, lastReading: 9787, finalReading: 10009,
+      bills: [{ period: '2026-10', rent: 5300, total: 6750, paid_amount: 0, status: 'issued', carry_over: 0 },
+              { period: '2026-12', rent: 5300, total: 5300, paid_amount: 0, status: 'draft', carry_over: 0 }],
+      monthPaidOverride: 5300, unpaidBeforeOverride: 0 });
+    expect(r.unpaidBefore).toBe(0); expect(r.lines.some((l) => l.label.startsWith('之前未繳'))).toBe(false);
+    expect(r.refund).toBe(10600 - 2906 + 5300 - 1110);
+  });
+});

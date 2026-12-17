@@ -93,6 +93,8 @@ export async function settleMoveOutAction(form: FormData) {
   const penaltyMonths = intOf(form, 'penalty_months') ?? 0;
   const other = intOf(form, 'other_deduction') ?? 0, otherNote = str(form, 'other_note');
   const clearNow = form.get('clear_now') === 'on';
+  const monthPaidIn = intOf(form, 'month_paid'), unpaidIn = intOf(form, 'unpaid_before');
+  if (Number.isNaN(monthPaidIn as number) || Number.isNaN(unpaidIn as number)) fail(unitId, '已繳／未繳金額必須是整數');
   if (!date) fail(unitId, '請填退租日');
   if (date! > taipeiToday()) fail(unitId, '退租日不能是未來的日期，請在退租當天結算');
   if (Number.isNaN(finalReading as number)) fail(unitId, '電表度數只能填數字');
@@ -119,7 +121,7 @@ export async function settleMoveOutAction(form: FormData) {
   const r = settleMoveOut({
     moveOutDate: date!, rent: lease!.rent, deposit: lease!.deposit ?? 0, isShop, lastReading, finalReading, rate,
     bills: (bills ?? []) as { period: string; rent: number; total: number; paid_amount: number; status: string; carry_over: number }[],
-    penaltyMonths, otherDeduction: other, otherNote,
+    penaltyMonths, otherDeduction: other, otherNote, monthPaidOverride: monthPaidIn, unpaidBeforeOverride: unpaidIn,
   });
   if (!isShop && lastReading != null && finalReading! < lastReading) fail(unitId, `退租度數（${finalReading}）小於上期度數（${lastReading}），請確認`);
 
@@ -143,8 +145,11 @@ export async function settleMoveOutAction(form: FormData) {
       prorate_note: `${Number(r.period.slice(5))}/1–${Number(r.period.slice(5))}/${r.days} 共 ${r.days} 天`,
       note: `退租結算（${date}），由押金結清${month.note ? `；${month.note}` : ''}` }).eq('id', month.id);
   }
+  // 之前未繳的帳單一律結案：有從押金扣的註明「由押金扣除」，被改成 0 的視為線下已收
+  const offline = r.unpaidBefore === 0;
   for (const b of (bills ?? []).filter((x) => r.unpaidPeriods.includes(x.period))) {
-    await db.from('bills').update({ paid_amount: b.total, status: 'paid', reminders_paused: true, note: `退租結算由押金扣除${b.note ? `；${b.note}` : ''}` }).eq('id', b.id);
+    const why = offline ? '線下已收（退租結算時確認）' : '退租結算由押金扣除';
+    await db.from('bills').update({ paid_amount: b.total, status: 'paid', reminders_paused: true, note: `${why}${b.note ? `；${b.note}` : ''}` }).eq('id', b.id);
   }
 
   // LINE 傳結算明細給主要聯絡人（清除綁定前）

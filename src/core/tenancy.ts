@@ -62,6 +62,10 @@ export interface MoveOutInput {
   penaltyMonths?: number;           // 違約扣押金月數 0／1／2（規格 4.9）
   otherDeduction?: number;          // 清潔、損壞等
   otherNote?: string;
+  /** 管理員更正：退租月份實際已繳（含線下收款）。null＝用系統紀錄。 */
+  monthPaidOverride?: number | null;
+  /** 管理員更正：之前未繳的實際金額（線下已收的不算）。null＝用系統計算。 */
+  unpaidBeforeOverride?: number | null;
 }
 
 export interface MoveOutLine { label: string; amount: number }   // 正＝退給租客、負＝從押金扣
@@ -87,7 +91,7 @@ export function settleMoveOut(i: MoveOutInput): MoveOutResult {
 
   const month = i.bills.find((b) => b.period === period);
   const monthOther = month ? month.total - month.rent : 0;
-  const monthPaid = month ? month.paid_amount : 0;
+  const monthPaid = i.monthPaidOverride ?? (month ? month.paid_amount : 0);
 
   // 之前欠款：退租月份以前、還沒繳清的帳單。部分繳納的差額若已帶入下一期帳單（前期結轉），就不重複計算。
   const byPeriod = new Map(i.bills.map((b) => [b.period, b]));
@@ -99,6 +103,7 @@ export function settleMoveOut(i: MoveOutInput): MoveOutResult {
     if (b.status === 'partial' && (byPeriod.get(nextPeriod(b.period))?.carry_over ?? 0) !== 0) continue;
     unpaidBefore += owed; unpaidPeriods.push(b.period);
   }
+  if (i.unpaidBeforeOverride != null) unpaidBefore = i.unpaidBeforeOverride;
 
   let kwh: number | null = null, electricity = 0;
   if (!i.isShop) {
@@ -117,7 +122,7 @@ export function settleMoveOut(i: MoveOutInput): MoveOutResult {
   if (monthOther) lines.push({ label: `${Number(period.slice(5))} 月帳單其他項目（上月電費、前期結轉等）`, amount: -monthOther });
   if (monthPaid) lines.push({ label: `${Number(period.slice(5))} 月已繳`, amount: monthPaid });
   if (!i.isShop) lines.push({ label: kwh != null ? `退租電費（${i.finalReading} − ${i.lastReading} ＝ ${kwh} 度 × ${i.rate}）` : '退租電費（未計算）', amount: -electricity });
-  if (unpaidBefore) lines.push({ label: `之前未繳（${unpaidPeriods.map((p) => `${Number(p.slice(5))} 月`).join('、')}）`, amount: -unpaidBefore });
+  if (unpaidBefore) lines.push({ label: unpaidPeriods.length ? `之前未繳（${unpaidPeriods.map((p) => `${Number(p.slice(5))} 月`).join('、')}）` : '之前未繳', amount: -unpaidBefore });
   if (penalty) lines.push({ label: `違約扣押金 ${i.penaltyMonths} 個月`, amount: -penalty });
   if (other) lines.push({ label: `其他扣款${i.otherNote ? `（${i.otherNote}）` : ''}`, amount: -other });
 
