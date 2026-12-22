@@ -2,6 +2,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { push } from './line/client';
+import { boundViewers } from './viewer';
 import { findPending, formatPending, type PendingBill, type PendingUnit } from './pending';
 
 export function siteUrl() {
@@ -11,9 +12,14 @@ export function siteUrl() {
 
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
-export interface Digest { text: string; hasContent: boolean }
+const ADMIN_HINT = '（請到「通知」頁查看）'; // 只給管理員看
 
-/** 管理員摘要（規格 §11：每日 20:00）。since＝統計「新」事項的起點；待處理數量為目前總數。 */
+export interface Digest { text: string; viewerText: string; hasContent: boolean }
+
+/**
+ * 管理員摘要（規格 §11：每日 20:00）。since＝統計「新」事項的起點；待處理數量為目前總數。
+ * text 給管理員；viewerText 給檢視者，內容相同但不含後台連結（他們沒有後台帳號）。
+ */
 export async function buildDigest(db: SupabaseClient, since: Date): Promise<Digest> {
   const s = since.toISOString();
   const head = { count: 'exact' as const, head: true };
@@ -33,17 +39,16 @@ export async function buildDigest(db: SupabaseClient, since: Date): Promise<Dige
   if (n(newRepairs) || n(openRepairs)) lines.push(`・新報修 ${n(newRepairs)} 件${n(urgentRepairs) ? `（緊急 ${n(urgentRepairs)}）` : ''}｜尚未處理共 ${n(openRepairs)} 件`);
   if (n(submitted)) lines.push(`・待確認匯款 ${n(submitted)} 筆`);
   if (n(uploads)) lines.push(`・新上傳電表 ${n(uploads)} 間${n(abnormal) ? `（用電異常 ${n(abnormal)}）` : ''}`);
-  if (n(failed)) lines.push(`・推播失敗 ${n(failed)} 則（請到「通知」頁查看）`);
+  if (n(failed)) lines.push(`・推播失敗 ${n(failed)} 則${ADMIN_HINT}`);
   if (n(bound)) lines.push(`・新綁定 LINE ${n(bound)} 位`);
   if (n(renewals)) lines.push(`・續約回覆 ${n(renewals)} 則`);
   const today = taipeiToday();
   lines.push(...await pendingLines(db, today));
   const d = new Date(`${today}T00:00:00Z`);
   const title = `【管理摘要】${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}（${WEEK[d.getUTCDay()]}）`;
-  return {
-    hasContent: lines.length > 0,
-    text: lines.length ? `${title}\n${lines.join('\n')}\n\n後台：${siteUrl()}` : `${title}\n今天沒有需要處理的事項。`,
-  };
+  const body = `${title}\n${lines.length ? lines.join('\n') : '今天沒有需要處理的事項。'}`;
+  const viewerText = body.replace(ADMIN_HINT, '');
+  return { hasContent: lines.length > 0, viewerText, text: lines.length ? `${body}\n\n後台：${siteUrl()}` : body };
 }
 
 /** 已綁定 LINE 的房間中，還沒上傳電表／還沒匯款的名單（見 pending.ts）。 */
@@ -74,23 +79,30 @@ export async function boundAdmins(db: SupabaseClient) {
   return (data ?? []) as { id: string; line_user_id: string }[];
 }
 
-/** 每日摘要推播：沒有事項就不發（省推播額度）；同一天同一位管理員只發一次。 */
+/** 每日摘要推播：沒有事項就不發（省推播額度）；同一天同一位收件人只發一次。管理員與檢視者都會收到。 */
 export async function sendDailyDigest(db: SupabaseClient, dry = false) {
   const digest = await buildDigest(db, new Date(Date.now() - 24 * 3600_000));
-  const admins = await boundAdmins(db);
-  if (dry || !digest.hasContent) return { sent: 0, admins: admins.length, ...digest };
+  const [admins, viewers] = await Promise.all([boundAdmins(db), boundViewers(db)]);
+  const counts = { admins: admins.length, viewers: viewers.length };
+  if (dry || !digest.hasContent) return { sent: 0, ...counts, ...digest };
+  const adminLines = new Set(admins.map((a) => a.line_user_id));
+  const targets = [
+    ...admins.map((a) => ({ id: a.id, to: a.line_user_id, text: digest.text, kind: 'admin_digest' })),
+    // 同一個 LINE 已是管理員就不重複發
+    ...viewers.filter((v) => !adminLines.has(v.line_user_id)).map((v) => ({ id: v.id, to: v.line_user_id, text: digest.viewerText, kind: 'viewer_digest' })),
+  ];
   const today = taipeiToday();
   let sent = 0;
-  for (const a of admins) {
+  for (const t of targets) {
     const { error: dup } = await db.from('notifications_log')
-      .insert({ kind: 'admin_digest', target: a.id, scheduled_for: today, priority: 'P1', status: 'pending' });
+      .insert({ kind: t.kind, target: t.id, scheduled_for: today, priority: 'P1', status: 'pending' });
     if (dup) continue; // 今天已發過
-    const r = await push(a.line_user_id, [{ type: 'text', text: digest.text }]);
+    const r = await push(t.to, [{ type: 'text', text: t.text }]);
     await db.from('notifications_log').update({ status: r.ok ? 'sent' : 'failed', sent_at: new Date().toISOString(), error: r.error, attempts: 1 })
-      .eq('kind', 'admin_digest').eq('target', a.id).eq('scheduled_for', today);
+      .eq('kind', t.kind).eq('target', t.id).eq('scheduled_for', today);
     if (r.ok) sent++;
   }
-  return { sent, admins: admins.length, ...digest };
+  return { sent, ...counts, ...digest };
 }
 
 /** 緊急報修：立即推播給所有已綁定的管理員。失敗只記錄，不影響租客送出。 */

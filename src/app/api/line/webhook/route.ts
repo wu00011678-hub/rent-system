@@ -5,6 +5,7 @@ import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/b
 import { taipeiToday } from '@/core/dates';
 import type { Building, Tenant, Unit } from '@/core/types';
 import { buildDigest } from '@/lib/digest';
+import { bindViewer, isViewer, VIEWER_HELP } from '@/lib/viewer';
 import { BANK_COLS, bankForRoom } from '@/lib/bank';
 import { billText, bindSuccessText, boundHelpText, LOCKED_TEXT, welcomeText, type BankInfo } from '@/lib/line/messages';
 
@@ -46,7 +47,7 @@ async function handle(ev: LineEvent) {
   if (ev.type === 'follow') {
     await db.from('tenants').update({ line_status: 'active' }).eq('line_user_id', userId);
     const { data: bound } = await db.from('tenants').select('id, name, units(room_no, buildings(name))').eq('line_user_id', userId).eq('is_active', true).maybeSingle();
-    if (ev.replyToken) await reply(ev.replyToken, [{ type: 'text', text: bound ? boundHelpText(label(bound)) : welcomeText() }]);
+    if (ev.replyToken) await reply(ev.replyToken, [{ type: 'text', text: bound ? boundHelpText(label(bound)) : await isViewer(db, userId) ? VIEWER_HELP : welcomeText() }]);
     return;
   }
   if (ev.type === 'postback' && ev.postback && ev.replyToken) {
@@ -58,6 +59,10 @@ async function handle(ev: LineEvent) {
 
   // 管理員：綁定碼與查詢摘要（回覆不計推播額度）
   if (await handleAdmin(db, userId, text.normalize('NFKC').trim(), ev.replyToken)) return;
+
+  // 檢視者：「摘要綁定 123456」
+  const viewerReply = await bindViewer(db, userId, text.normalize('NFKC').trim());
+  if (viewerReply) { await reply(ev.replyToken, [{ type: 'text', text: viewerReply }]); return; }
 
   // 已綁定：查帳單或顯示說明
   const { data: me } = await db.from('tenants')
@@ -128,8 +133,8 @@ async function handle(ev: LineEvent) {
   }
 
   if (!tenant || !parsed.ok) {
-    if (!looksLikeBinding(text)) { // 閒聊不算失敗次數，回綁定說明
-      await reply(ev.replyToken, [{ type: 'text', text: welcomeText() }]);
+    if (!looksLikeBinding(text)) { // 閒聊不算失敗次數，回說明
+      await reply(ev.replyToken, [{ type: 'text', text: await isViewer(db, userId) ? VIEWER_HELP : welcomeText() }]);
       return;
     }
     await db.from('binding_attempts').insert({ line_user_id: userId, success: false });
@@ -191,9 +196,9 @@ async function handleAdmin(db: ReturnType<typeof createAdminClient>, userId: str
   }
   if (/^(摘要|管理摘要|今日摘要)$/.test(text)) {
     const { data: admin } = await db.from('admins').select('id').eq('line_user_id', userId).maybeSingle();
-    if (!admin) return false;
+    if (!admin && !await isViewer(db, userId)) return false;
     const d = await buildDigest(db, new Date(Date.now() - 24 * 3600_000));
-    await reply(replyToken, [{ type: 'text', text: d.text }]);
+    await reply(replyToken, [{ type: 'text', text: admin ? d.text : d.viewerText }]);
     return true;
   }
   return false;
