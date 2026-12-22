@@ -81,3 +81,27 @@ export async function readingByPeriod(db: SupabaseClient, unitId: string): Promi
   for (const m of meters ?? []) out.set(m.period, Number(m.reading)); // 依時間排序，最後一筆勝出
   return [...out].map(([period, reading]) => ({ period, reading }));
 }
+
+export interface UnpaidBlank { period: string; partial: boolean }
+
+/**
+ * 電表頁的「度數空白・未繳」標註：度數空白的月份，若該月帳單也還沒收款就列出。
+ * 以帳單實際狀態為準：已繳清、已回報匯款（待核對）不標；空房由呼叫端排除。
+ * 入住當月不需要抄表，且更早的月份屬於前一位租客，所以遇到入住帳單就不再往前看。
+ * @param periods 要檢查的月份，由新到舊；結果由舊到新。
+ */
+export function unpaidBlanks(
+  bills: { period: string; kind: string; status: string }[],
+  periods: string[],
+  hasReading: (period: string) => boolean,
+): UnpaidBlank[] {
+  const out: UnpaidBlank[] = [];
+  for (const period of periods) {
+    const own = bills.filter((b) => b.period === period);
+    if (own.some((b) => b.kind === 'move_in')) break;
+    const bill = own.find((b) => b.kind === 'regular');
+    if (!bill || hasReading(period)) continue;
+    if (['draft', 'issued', 'partial'].includes(bill.status)) out.unshift({ period, partial: bill.status === 'partial' });
+  }
+  return out;
+}

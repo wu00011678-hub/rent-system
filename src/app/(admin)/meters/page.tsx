@@ -3,7 +3,7 @@ import { dayOfMonth, taipeiToday } from '@/core/dates';
 import { SubmitButton } from '@/app/SubmitButton';
 import { compareRoom, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, rocPeriod } from '@/lib/format';
-import { latestByUnit } from '@/lib/meter';
+import { latestByUnit, unpaidBlanks, type UnpaidBlank } from '@/lib/meter';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { PeriodPicker } from '../PeriodPicker';
@@ -22,7 +22,7 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
   const db = await createClient();
   const [buildings, units, { data: bills }, { data: meters }] = await Promise.all([
     getBuildings(), getUnits(),
-    db.from('bills').select('unit_id, period, curr_reading').lte('period', period),
+    db.from('bills').select('unit_id, period, curr_reading, kind, status').lte('period', period),
     db.from('meter_readings').select('unit_id, period, reading, submitted_at, submitted_by, photo_path, flag').eq('meter_type', 'electric').lte('period', period),
   ]);
   const uploadWin = await getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 });
@@ -39,6 +39,16 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
     const { data } = await createAdminClient().storage.from('meter-photos').createSignedUrls(paths, 600);
     for (const s of data ?? []) if (s.path && s.signedUrl) signed.set(s.path, s.signedUrl);
   }
+  // 度數空白又還沒繳租金的房間（空房不算）
+  const unpaid = new Map<string, UnpaidBlank[]>();
+  for (const u of units) {
+    if (u.type !== 'room' || !u.tenants.some((t) => t.is_active)) continue;
+    const own = (bills ?? []).filter((b) => b.unit_id === u.id);
+    const flags = unpaidBlanks(own, [period, last], (p) => p === period
+      ? thisMonth.has(u.id) || own.some((b) => b.period === p && b.curr_reading != null)
+      : prevMap.get(u.id)?.period === p);
+    if (flags.length) unpaid.set(u.id, flags);
+  }
   const back = `/meters?period=${period}`;
   const missingPrev = units.filter((u) => u.type === 'room' && u.status === 'occupied' && prevMap.get(u.id)?.period !== last).length;
 
@@ -51,15 +61,18 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
         「上期度數」是計算 {rocPeriod(period)}電費的起點，應該是 {rocPeriod(last)}的電表度數。
         {missingPrev > 0 && <b className="text-orange-700"> 目前有 {missingPrev} 間房沒有{rocPeriod(last)}的度數，請在下面填入後按「儲存這一棟」。</b>}
         {' '}直接修改框裡的數字即可更正；空白的房間不會變動。
+        {' '}<b className="text-red-700">紅色</b>＝度數空白，而且那個月的租金還沒收到。
       </p>
       {buildings.map((b) => {
         const rows = units.filter((u) => u.building_id === b.id && u.type === 'room').sort((x, y) => compareRoom(x.room_no, y.room_no));
         if (!rows.length) return null;
+        const unpaidCount = rows.filter((u) => unpaid.has(u.id)).length;
         return (
           <form key={b.id} action={setReadings} className="rounded-2xl bg-white p-3 shadow-sm">
             <input type="hidden" name="period" value={last} /><input type="hidden" name="back" value={back} />
             <div className="mb-2 flex items-center justify-between gap-2 px-1">
-              <h2 className="text-lg font-bold text-navy-800">{b.name}</h2>
+              <h2 className="text-lg font-bold text-navy-800">{b.name}
+                {unpaidCount > 0 && <span className="ml-2 text-sm text-red-700">空白未繳 {unpaidCount} 間</span>}</h2>
               <SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">儲存這一棟</SubmitButton>
             </div>
             <ul className="divide-y divide-slate-100">
@@ -67,11 +80,15 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
                 const prev = prevMap.get(u.id), now = thisMonth.get(u.id);
                 const stale = !prev || prev.period !== last;
                 const names = u.tenants.filter((t) => t.is_active).map((t) => t.name).join('/') || '（空房）';
+                const flags = unpaid.get(u.id);
                 const current = !stale && prev ? String(prev.reading) : '';
                 return (
-                  <li key={u.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <li key={u.id} className={`flex flex-wrap items-center gap-3 py-3 ${flags ? 'border-l-4 border-l-red-600 bg-red-50 px-3' : ''}`}>
                     <div className="min-w-32 flex-1">
                       <div className="font-medium">{u.room_no} {names}</div>
+                      {flags?.map((f) => (
+                        <div key={f.period} className="my-1 mr-1 inline-block rounded-full bg-red-600 px-2.5 py-0.5 text-sm font-bold text-white">{Number(f.period.slice(5))}月空白・{f.partial ? '未繳清' : '未繳租金'}</div>
+                      ))}
                       {stale && <div className="text-sm text-orange-700">尚無{rocPeriod(last)}度數{prev && `（最近一次：${prev.reading}，${rocPeriod(prev.period)}）`}</div>}
                       <div className="text-sm text-slate-500">
                         本月上傳：{now ? <>{now.reading}{prev && ` ・用電 ${now.reading - prev.reading} 度`}{now.flag === 'abnormal' && <span className="ml-1 text-red-600">用電異常</span>}
