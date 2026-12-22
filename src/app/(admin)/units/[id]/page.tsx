@@ -11,6 +11,7 @@ import { MoveInForm } from './MoveInForm';
 import { MoveOutForm } from './MoveOutForm';
 import { readingByPeriod } from '@/lib/meter';
 import { taipeiToday } from '@/core/dates';
+import { addDays } from '@/core/renewal';
 import type { MoveOutResult } from '@/core/tenancy';
 
 const input = 'rounded-lg border border-slate-300 p-3';
@@ -62,8 +63,9 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         <div className="flex flex-col gap-4">
           {active.map((t) => (
             <div key={t.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-3">
-              <div className="text-sm text-slate-500">
-                {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・{t.line_user_id ? (t.line_status === 'blocked' ? 'LINE 已封鎖' : 'LINE 已綁定') : '未綁定 LINE'}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-500"><span>
+                {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・{t.line_user_id ? (t.line_status === 'blocked' ? 'LINE 已封鎖' : 'LINE 已綁定') : '未綁定 LINE'}</span>
+                <Link href={`/tenants/${t.id}`} className="font-medium text-navy-700 underline">{t.name} 的合約歷史 ›</Link>
               </div>
               <form action={updateTenant} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
@@ -166,7 +168,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
           <form action={addLease} className="mt-3 grid gap-3 md:grid-cols-3">
             <input type="hidden" name="unit_id" value={id} />
             {current && <p className="text-sm text-orange-700 md:col-span-3">目前合約會標為「已結束」並保留在歷史紀錄。</p>}
-            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日</span><input type="date" name="start_date" required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日{current?.end_date && '（預設接目前合約到期隔天）'}</span><input type="date" name="start_date" defaultValue={current?.end_date ? addDays(current.end_date, 1) : ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">到期日</span><input type="date" name="end_date" required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={unit.base_rent || ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" className={input} /></label>
@@ -212,7 +214,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
           <ul className="flex flex-col gap-2">
             {former.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-slate-600">{t.name}{(t.phone_last4 || t.line_user_id) && <span className="ml-2 text-sm text-red-700">尚未清除手機後四碼／LINE 綁定</span>}</span>
+                <span className="text-slate-600"><Link href={`/tenants/${t.id}`} className="text-navy-700 underline">{t.name}</Link>{(t.phone_last4 || t.line_user_id) && <span className="ml-2 text-sm text-red-700">尚未清除手機後四碼／LINE 綁定</span>}</span>
                 {(t.phone_last4 || t.line_user_id) && (
                   <form action={clearFormerTenant}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
                     <SubmitButton className="rounded-lg border border-red-300 px-3 py-2 text-sm text-red-700">立即清除</SubmitButton></form>

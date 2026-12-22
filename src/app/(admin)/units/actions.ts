@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth';
 import { audit } from '@/lib/audit';
 import { createClient } from '@/lib/supabase/server';
+import { linkLeaseTenants } from '@/lib/lease-tenants';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 /** 一間房最多同時幾位在租租客（現有資料最多 2 位共同承租人）。 */
@@ -90,6 +91,9 @@ export async function addTenant(form: FormData) {
   const { data, error } = await db.from('tenants').insert(row).select('id').single();
   if (error) throw new Error(error.message);
   await db.from('units').update({ status: 'occupied' }).eq('id', unitId);
+  // 共同承租人：記到這間房目前的合約（含已簽未開始的續約）
+  const { data: cur } = await db.from('leases').select('id').eq('unit_id', unitId).in('status', ['active', 'upcoming']);
+  await linkLeaseTenants(db, (cur ?? []).map((l) => l.id), [data.id]);
   await audit(createAdminClient(), me.id, 'tenant.create', data.id, null, row);
   done(unitId);
 }
@@ -111,6 +115,8 @@ export async function addLease(form: FormData) {
   const { data, error } = await db.from('leases').insert(row).select('id').single();
   if (error) throw new Error(error.message);
   await db.from('units').update({ base_rent: rent, status: 'occupied' }).eq('id', unitId);
+  const { data: people } = await db.from('tenants').select('id').eq('unit_id', unitId).eq('is_active', true);
+  await linkLeaseTenants(db, [data.id], (people ?? []).map((t) => t.id));
   await audit(createAdminClient(), me.id, 'lease.create', data.id, old ?? null, row);
   done(unitId);
 }

@@ -21,7 +21,8 @@ const fail = (unitId: string, msg: string): never => back(unitId, `err=${encodeU
 export async function createRenewal(form: FormData) {
   const me = await requireAdmin();
   const unitId = str(form, 'unit_id');
-  const start = str(form, 'start_date'), end = str(form, 'end_date');
+  let start = str(form, 'start_date');
+  const end = str(form, 'end_date');
   const rent = Number(str(form, 'rent').replace(/,/g, ''));
   const depositRaw = str(form, 'deposit').replace(/,/g, '');
   const deposit = depositRaw === '' ? null : Number(depositRaw);
@@ -46,6 +47,9 @@ export async function createRenewal(form: FormData) {
   if (!tenants?.length) fail(unitId, '這間房沒有在租租客');
   const { data: old } = await db.from('leases').select('id, start_date, end_date, deposit').eq('unit_id', unitId).eq('status', 'active').maybeSingle();
   if (!old) fail(unitId, '這間房沒有有效合約，新租客請簽紙本合約');
+  // 續約開始日一律接在目前合約到期隔天，前後合約不會有空檔或重疊
+  if (old!.end_date) start = addDays(old!.end_date, 1);
+  if (end <= start) fail(unitId, `續約開始日是 ${start}（目前合約到期隔天），到期日必須更晚`);
   const { data: open } = await db.from('lease_renewals').select('id').eq('unit_id', unitId).eq('status', 'sent');
   if (open?.length) fail(unitId, '這間房已有一份續約書等待簽名，請先取消');
   const { data: upcoming } = await db.from('leases').select('id').eq('unit_id', unitId).eq('status', 'upcoming');
