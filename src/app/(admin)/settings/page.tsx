@@ -4,11 +4,12 @@ import { getUnits } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { setInitialWaterReading, updateSetting } from '../actions';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { createAdminBindCode, sendDigestNow, unbindAdminLine } from './line-actions';
+import { addViewer, createAdminBindCode, removeViewer, renewViewerCode, sendDigestNow, unbindAdminLine } from './line-actions';
 
 const OK_TEXT: Record<string, string> = {
   unbound: '已解除管理員 LINE 綁定。',
-  digest: '已發送摘要到您的 LINE。',
+  viewer_removed: '已移除檢視者，之後不會再發送摘要給對方。',
+  digest: '已發送摘要到 LINE。',
   digest_dup: '今天已經發送過摘要，不再重複發送。可在聊天室傳「摘要」查看。',
   digest_empty: '目前沒有需要處理的事項，所以沒有發送。可在聊天室傳「摘要」查看。',
 };
@@ -32,6 +33,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const { data: line } = await createAdminClient().from('admins').select('line_user_id, line_bind_code, line_bind_expires').eq('id', me.id).maybeSingle();
   const codeValid = !!line?.line_bind_code && !!line.line_bind_expires && Date.parse(line.line_bind_expires) > Date.now();
   const owner = me.role === 'owner';
+  const { data: viewers } = owner
+    ? await createAdminClient().from('digest_viewers').select('id, name, line_user_id, bind_code, bind_expires').order('created_at')
+    : { data: null };
   const db = await createClient();
   const [{ data: settings }, units, { data: water }] = await Promise.all([
     db.from('settings').select('key, value'),
@@ -53,7 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800">✓ 已綁定</span>
             <form action={sendDigestNow}><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">現在發一次摘要</SubmitButton></form>
             <form action={unbindAdminLine}><SubmitButton className="rounded-lg border border-slate-300 px-4 py-2">解除綁定</SubmitButton></form>
-            <p className="w-full text-sm text-slate-500">也可以隨時在官方帳號聊天室傳「摘要」查看（不佔推播額度）。</p>
+            <p className="w-full text-sm text-slate-500">也可以隨時在官方帳號聊天室傳「摘要」查看（不佔推播額度）。按「現在發一次摘要」時，下方已綁定的檢視者也會收到。</p>
           </div>
         ) : codeValid ? (
           <div className="rounded-xl bg-orange-50 p-4">
@@ -65,6 +69,42 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <form action={createAdminBindCode}><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">產生綁定碼</SubmitButton></form>
         )}
       </section>
+      {owner && (
+        <section id="viewers" className="rounded-2xl bg-white p-4 shadow-sm">
+          <h2 className="mb-1 text-lg font-bold text-navy-800">檢視者（只收摘要）</h2>
+          <p className="mb-3 text-sm text-slate-500">每天晚上 8 點在自己的 LINE 收到同一份管理摘要，不能登入後台。摘要含租客姓名與未繳金額，請只加信任的人。每人每次算一則推播。</p>
+          <ul className="flex flex-col gap-3">
+            {(viewers ?? []).map((v) => {
+              const valid = !!v.bind_code && !!v.bind_expires && Date.parse(v.bind_expires) > Date.now();
+              return (
+                <li key={v.id} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <b className="flex-1">{v.name}</b>
+                    {v.line_user_id ? <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800">✓ 已綁定</span>
+                      : <span className="rounded-full bg-orange-50 px-3 py-1 text-orange-700">{valid ? '等待綁定' : '綁定碼已過期'}</span>}
+                    {!v.line_user_id && !valid && (
+                      <form action={renewViewerCode}><input type="hidden" name="id" value={v.id} /><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">重新產生綁定碼</SubmitButton></form>
+                    )}
+                    <form action={removeViewer}><input type="hidden" name="id" value={v.id} /><SubmitButton className="rounded-lg border border-slate-300 px-4 py-2">移除</SubmitButton></form>
+                  </div>
+                  {!v.line_user_id && valid && (
+                    <div className="mt-3 rounded-xl bg-orange-50 p-4">
+                      <p className="text-sm text-slate-600">請對方先把「租屋管理小幫手」加為好友，24 小時內在聊天室傳送：</p>
+                      <p className="my-2 select-all text-2xl font-bold tracking-wider text-navy-800">摘要綁定 {v.bind_code}</p>
+                      <p className="text-sm text-slate-600">對方收到「綁定成功」後，重新整理此頁即可。</p>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <form action={addViewer} className="mt-3 flex flex-wrap items-end gap-2">
+            <label className="flex flex-1 flex-col gap-1"><span className="text-sm text-slate-500">稱呼</span>
+              <input name="name" required maxLength={30} className="rounded-lg border border-slate-300 p-3" /></label>
+            <SubmitButton className="rounded-lg bg-navy-700 px-4 py-3 text-white">新增檢視者</SubmitButton>
+          </form>
+        </section>
+      )}
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-3 text-lg font-bold text-navy-800">營運參數</h2>
         {!owner && <p className="mb-3 text-sm text-orange-700">只有擁有者可以修改。</p>}
