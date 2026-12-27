@@ -5,6 +5,8 @@ import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/b
 import { taipeiToday } from '@/core/dates';
 import type { Building, Tenant, Unit } from '@/core/types';
 import { buildDigest } from '@/lib/digest';
+import { handleTaskPostback, openTasks } from '@/lib/admin-tasks';
+import { taskMessage } from '@/core/tasks';
 import { bindViewer, isViewer, VIEWER_HELP } from '@/lib/viewer';
 import { BANK_COLS, bankForRoom } from '@/lib/bank';
 import { billText, bindSuccessText, boundHelpText, LOCKED_TEXT, welcomeText, type BankInfo } from '@/lib/line/messages';
@@ -51,6 +53,8 @@ async function handle(ev: LineEvent) {
     return;
   }
   if (ev.type === 'postback' && ev.postback && ev.replyToken) {
+    const taskReply = await handleTaskPostback(db, userId, ev.postback.data);
+    if (taskReply) { await reply(ev.replyToken, [{ type: 'text', text: taskReply }]); return; }
     await handleRenewal(db, userId, ev.postback.data, ev.replyToken);
     return;
   }
@@ -191,7 +195,7 @@ async function handleAdmin(db: ReturnType<typeof createAdminClient>, userId: str
     const { error } = await db.from('admins').update({ line_user_id: userId, line_bind_code: null, line_bind_expires: null }).eq('id', admin.id);
     if (error) { await reply(replyToken, [{ type: 'text', text: '綁定失敗，請稍後再試。' }]); return true; }
     await db.from('audit_log').insert({ actor: admin.id, action: 'admin.line_bound', target: admin.id, after: { line_user_id: userId } });
-    await reply(replyToken, [{ type: 'text', text: '管理員通知綁定成功！\n・每天晚上 8 點會收到管理摘要（沒有事項時不發送）\n・租客回報「緊急」報修會立即通知您\n・隨時傳「摘要」可查看目前待處理事項' }]);
+    await reply(replyToken, [{ type: 'text', text: '管理員通知綁定成功！\n・每天晚上 8 點會收到管理摘要（沒有事項時不發送）\n・租客回報「緊急」報修會立即通知您\n・隨時傳「摘要」可查看目前待處理事項\n・傳「提醒事項」可查看並完成自己的提醒' }]);
     return true;
   }
   if (/^(摘要|管理摘要|今日摘要)$/.test(text)) {
@@ -199,6 +203,13 @@ async function handleAdmin(db: ReturnType<typeof createAdminClient>, userId: str
     if (!admin && !await isViewer(db, userId)) return false;
     const d = await buildDigest(db, new Date(Date.now() - 24 * 3600_000));
     await reply(replyToken, [{ type: 'text', text: admin ? d.text : d.viewerText }]);
+    return true;
+  }
+  if (/^(提醒事項|待辦|待辦事項)$/.test(text)) {
+    const { data: admin } = await db.from('admins').select('id').eq('line_user_id', userId).maybeSingle();
+    if (!admin) return false;
+    const tasks = await openTasks(db);
+    await reply(replyToken, [tasks.length ? taskMessage(tasks, '提醒事項') : { type: 'text', text: '目前沒有提醒事項，可到後台「提醒事項」新增。' }]);
     return true;
   }
   return false;
