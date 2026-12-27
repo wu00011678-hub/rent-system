@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkDeferDate, deferralState, frequentLate, lateMonths, type LateBill } from './late';
-import { planDeferredReminders, planRentReminders } from './reminders';
+import { planDeferredMeterReminders, planDeferredReminders, planRentReminders } from './reminders';
 import type { Bill, Tenant } from './types';
 import { composeMessage } from '@/lib/notify-text';
 import { formatDeferrals, findPending, type DeferredItem } from '@/lib/pending';
@@ -35,6 +35,25 @@ describe('延後繳：提醒', () => {
     expect(text).toContain('1 月款項 9,000 元');
     expect(text).toContain('帳號：');
     expect(text).not.toMatch(/延後|遲繳|約定/);
+  });
+});
+
+describe('延後繳：仍要上傳電表', () => {
+  const b = bill({ status: 'draft', hasElectricity: false, deferredUntil: '2027-02-05' });
+  const n = (today: string, x: Bill = b, up: string[] = []) => planDeferredMeterReminders({ today, bills: [x], tenants: [tenant], sentKeys: new Set(), uploadedUnitIds: new Set(up) }).messages.length;
+  it('10／15／22 日還沒上傳就提醒；上傳後、跨月、沒延後、暫停提醒的不發', () => {
+    for (const d of ['2027-01-10', '2027-01-15', '2027-01-22']) expect(n(d)).toBe(1);
+    expect(n('2027-01-12')).toBe(0);
+    expect(n('2027-01-15', b, ['u1'])).toBe(0);
+    expect(n('2027-01-15', { ...b, status: 'issued', hasElectricity: true })).toBe(0);
+    expect(n('2027-01-15', { ...b, deferredUntil: null })).toBe(0);
+    expect(n('2027-01-15', { ...b, remindersPaused: true })).toBe(0);
+    expect(n('2027-02-10', { ...b, deferredUntil: '2027-02-20' })).toBe(0);
+  });
+  it('文字只提電表，不催繳也不透露標註', () => {
+    const text = composeMessage(['meter_deferred'], { label: '仁和路 3A', monthLabel: '1 月', bank: { bank_name: 'x', bank_code: '0', bank_account: '123', bank_account_holder: 'x' } });
+    expect(text).toContain('電表度數');
+    expect(text).not.toMatch(/延後|約定|未收到|匯款|帳號/);
   });
 });
 

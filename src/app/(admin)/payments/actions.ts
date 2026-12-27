@@ -101,5 +101,5 @@ export async function setDeferral(form: FormData) {
   if (error) go('err', error.message.includes('deferred_until') ? '請先在 Supabase 執行 13_bill_deferral.sql' : error.message);
   await audit(createAdminClient(), me.id, 'bill.deferral', billId, { deferred_until: bill.deferred_until ?? null }, next);
   revalidatePath('/payments'); revalidatePath('/bills'); revalidatePath('/');
-  go('ok', date ? `已標為延後繳，約定 ${monthDay(date)}。這天之前不會催繳` : '已取消延後繳，恢復正常提醒');
+  go('ok', date ? `已標為延後繳，約定 ${monthDay(date)}。這天之前不會催繳，仍會提醒上傳電表` : '已取消延後繳，恢復正常提醒');
 }

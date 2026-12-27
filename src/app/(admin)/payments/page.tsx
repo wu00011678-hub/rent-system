@@ -81,7 +81,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       {deferred.length > 0 && (
         <section className="rounded-2xl bg-white p-4 shadow-sm">
           <h2 className="mb-1 text-lg font-bold text-navy-800">延後繳（{deferred.length}）</h2>
-          <p className="mb-3 text-sm text-slate-500">已約好日期的帳單，和一般未繳分開。約定日前不催繳；到了約定日還沒繳，系統會提醒租客並列入您的每晚摘要。租客看不到這個標註。</p>
+          <p className="mb-3 text-sm text-slate-500">已約好日期的帳單，和一般未繳分開。約定日前不催繳，但當月還沒上傳電表的仍會提醒上傳；到了約定日還沒繳，系統會提醒租客並列入您的每晚摘要。租客看不到這個標註。</p>
           <ul className="flex flex-col gap-3">{deferred.map(card)}</ul>
         </section>
       )}

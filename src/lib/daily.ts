@@ -2,7 +2,7 @@ import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { push } from '@/lib/line/client';
 import { composeMessage, leaseQuickReply } from '@/lib/notify-text';
-import { mergeByTenant, planDeferredReminders, planLeaseReminders, planRentReminders, planWaterReminders, type PlannedMessage } from '@/core/reminders';
+import { mergeByTenant, planDeferredMeterReminders, planDeferredReminders, planLeaseReminders, planRentReminders, planWaterReminders, type PlannedMessage } from '@/core/reminders';
 import { gateByQuota } from '@/core/quota';
 import { taipeiToday } from '@/core/dates';
 import { addDays } from '@/core/late';
@@ -83,6 +83,8 @@ export async function runDaily(dry: boolean) {
   const leases: Lease[] = lRows.filter((l) => l.end_date && !renewedUnits.has(l.unit_id)).map((l) => ({ id: l.id, unitId: l.unit_id, endDate: l.end_date!, renewalStatus: l.renewal_status, status: l.status }));
   const noBank = new Set(units.filter((u) => !bankOf.get(u.id)!.bank_account).map((u) => u.id));
   const shopIds = units.filter((u) => u.type === 'shop' && occupied.has(u.id)).map((u) => u.id);
+  const { data: meterUp } = await db.from('meter_readings').select('unit_id').eq('meter_type', 'electric').eq('period', period);
+  const meterDone = new Set((meterUp ?? []).map((m) => m.unit_id as string));
   const { data: waterUp } = await db.from('meter_readings').select('unit_id').eq('meter_type', 'water').eq('period', period);
 
   // 已處理過的 key（冪等）：當天的帳單／水表提醒、所有合約提醒
@@ -104,8 +106,9 @@ export async function runDaily(dry: boolean) {
   const reminded = new Set(dueRows.filter((b) => (dLogs ?? []).some((l) => l.bill_id === b.id && l.scheduled_for >= b.deferred_until)).map((b) => b.id));
   const deferral = planDeferredReminders({ today, bills: dueRows.map(toBill), tenants, remindedBillIds: reminded, noBankAccountUnitIds: noBank });
   const lease = planLeaseReminders({ today, leases, tenants, sentKeys, alertDays: leaseDays });
+  const meter = planDeferredMeterReminders({ today, bills, tenants, sentKeys, uploadedUnitIds: meterDone, reminderDays });
   const water = planWaterReminders({ today, shopUnitIds: shopIds, uploadedUnitIds: new Set((waterUp ?? []).map((w) => w.unit_id)), tenants, sentKeys, months: waterMonths });
-  const planned: PlannedMessage[] = [...rent.messages, ...deferral.messages, ...lease.messages, ...water.messages];
+  const planned: PlannedMessage[] = [...rent.messages, ...deferral.messages, ...meter.messages, ...lease.messages, ...water.messages];
   const merged = mergeByTenant(planned);
 
   // ── 3. 額度：以 LINE 回報的本月用量為準 ──
@@ -125,7 +128,7 @@ export async function runDaily(dry: boolean) {
   };
   const monthLabel = `${Number(period.slice(5))} 月`;
   const result = { today, dry, billsCreated, leasesActivated, planned: planned.length, merged: merged.length, sent: 0, failed: 0, deferred: gated.deferred.length,
-    skipped: [...rent.skipped, ...deferral.skipped, ...lease.skipped, ...water.skipped], used, warn70: gated.warn70 };
+    skipped: [...rent.skipped, ...deferral.skipped, ...meter.skipped, ...lease.skipped, ...water.skipped], used, warn70: gated.warn70 };
   const buildMessage = (m: (typeof merged)[number]) => {
     const first = byKey.get(m.keys[0]!)!;
     const u = unitById.get(first.unitId)!;
@@ -133,7 +136,7 @@ export async function runDaily(dry: boolean) {
     const leaseMsg = planned.find((p) => m.keys.includes(p.key) && p.kind === 'lease_45');
     const leaseRow = lRows.find((l) => l.unit_id === u.id);
     const dueBills = dueRows.filter((b) => m.keys.some((k) => byKey.get(k)?.kind === 'rent_deferred' && byKey.get(k)?.billId === b.id))
-      .map((b) => ({ monthLabel: `${Number(b.period.slice(5))} 月`, owed: b.total - b.paid_amount, hasReading: b.status !== 'draft' || u.type === 'shop' }));
+      .map((b) => ({ monthLabel: `${Number(b.period.slice(5))} 月`, owed: b.total - b.paid_amount, hasReading: b.status !== 'draft' || u.type === 'shop', canUpload: b.period === period && !meterDone.has(b.unit_id) }));
     const text = composeMessage(m.kinds, {
       dueBills,
       label: `${u.buildings.name} ${u.room_no}`, monthLabel, bank: bankOf.get(u.id)!, leaseEnd: leaseRow?.end_date ?? null,

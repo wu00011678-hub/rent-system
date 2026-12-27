@@ -4,7 +4,9 @@ import { currentPeriod, isPeriod, money, rocDate, rocPeriod, STATUS_LABEL } from
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { paymentMarks } from '@/lib/payment-dates';
-import { frequentLateUnits } from '@/lib/late';
+import { deferralState } from '@/core/late';
+import { taipeiToday } from '@/core/dates';
+import { earlierUnpaid, frequentLateUnits } from '@/lib/late';
 import { DeferBadge, DeferForm, LateBadge } from '../DeferForm';
 import { PeriodPicker } from '../PeriodPicker';
 import { PhotosZipButton } from './PhotosZipButton';
@@ -35,7 +37,9 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
   const period = isPeriod(sp.period) ? sp.period : currentPeriod();
   const [buildings, units, bills] = await Promise.all([getBuildings(), getUnits(), getBills(period)]);
   const billByUnit = new Map(bills.map((b) => [b.unit_id, b]));
-  const [proofs, late] = await Promise.all([proofLinks(bills.map((b) => b.id)), frequentLateUnits(await createClient())]);
+  const db = await createClient();
+  const today = taipeiToday();
+  const [proofs, late, earlier] = await Promise.all([proofLinks(bills.map((b) => b.id)), frequentLateUnits(db), earlierUnpaid(db, period)]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -70,12 +74,13 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                 <tbody>
                   {rows.map((u) => {
                     const bill = billByUnit.get(u.id);
+                    const deferred = !!bill && !!deferralState(bill, today);
                     const lease = activeLease(u.leases);
                     const names = u.tenants.filter((t) => t.is_active).map((t) => t.name).join('/');
                     const manager = u.tenants.some((t) => t.is_active && t.is_manager_resident);
                     const subsidy = u.tenants.some((t) => t.is_active && t.has_subsidy);
                     return (
-                      <tr key={u.id} className="border-t border-slate-100">
+                      <tr key={u.id} className={`border-t border-slate-100 ${deferred ? 'bg-red-50' : ''}`}>
                         <td className="whitespace-nowrap px-2 py-2 font-medium">{u.room_no === '店面' ? '' : u.room_no}{names || <span className="text-slate-400">（空房）</span>}{manager && '(管)'}{names && late.has(u.id) && <div><LateBadge months={late.get(u.id)} /></div>}</td>
                         <td className="px-2 py-2">{rocDate(lease?.start_date)}</td>
                         <td className="px-2 py-2">{rocDate(lease?.end_date)}</td>
@@ -83,9 +88,15 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                         <td className="px-2 py-2 text-right">{bill?.prev_reading ?? ''}</td>
                         <td className="px-2 py-2 text-right">{bill?.curr_reading ?? ''}</td>
                         <td className="px-2 py-2 text-right">{bill ? money(bill.electricity) : ''}</td>
-                        <td className="px-2 py-2 text-right">{bill?.carry_over ? money(bill.carry_over) : ''}</td>
+                        <td className="px-2 py-2 text-right">{bill?.carry_over ? money(bill.carry_over) : ''}
+                          {names && earlier.get(u.id)?.map((e) => (
+                            <Link key={e.id} href="/payments" className="block whitespace-nowrap text-xs font-bold text-red-700">
+                              {Number(e.period.slice(5))}月未繳{e.status === 'draft' ? '' : ` ${money(e.owed)}`}
+                            </Link>
+                          ))}</td>
                         <td className="px-2 py-2 text-right font-bold">{bill ? money(bill.total) : ''}</td>
-                        <td className="px-2 py-2">{bill && <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}
+                        <td className="px-2 py-2">{deferred && <span className="mr-1 whitespace-nowrap rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">{Number(period.slice(5))}月{bill.status === 'partial' ? '未繳清' : '租金未繳'}</span>}
+                          {bill && !(deferred && bill.status !== 'draft') && <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${STATUS_COLOR[bill.status]}`}>{STATUS_LABEL[bill.status]}</span>}
                           {bill && proofs.get(bill.id)?.map((p, i) => (
                             <div key={i} className="whitespace-nowrap text-xs text-slate-600">
                               {rocDate(p.date)} 匯款
@@ -114,6 +125,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
           </section>
         );
       })}
+      {earlier.size > 0 && <p className="px-1 text-sm text-slate-500">「上次未繳」欄的紅字，是之前月份到現在還沒繳的租金，分開收，沒有加進本月應繳總額。</p>}
       {bills.length === 0 && (
         <p className="rounded-xl bg-white p-4 text-slate-500">
           {rocPeriod(period)}還沒有帳單。每月 1 日會自動建立；初次上線請先執行資料匯入（見 README）。 <Link href="/" className="text-brand-600 underline">回總覽</Link>

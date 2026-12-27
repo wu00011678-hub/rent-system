@@ -2,7 +2,7 @@ import type { Bill, Lease, Priority, Tenant } from './types';
 import { dayOfMonth, daysBetween, periodOf } from './dates';
 import { addDays } from './late';
 
-export type MessageKind = 'rent_10' | 'rent_15' | 'rent_22' | 'rent_deferred' | 'lease_45' | 'lease_30' | 'water_1' | 'water_8';
+export type MessageKind = 'rent_10' | 'rent_15' | 'rent_22' | 'rent_deferred' | 'meter_deferred' | 'lease_45' | 'lease_30' | 'water_1' | 'water_8';
 
 export interface PlannedMessage {
   key: string; kind: MessageKind; priority: Priority;
@@ -79,6 +79,26 @@ export function planDeferredReminders(i: { today: string; bills: Bill[]; tenants
     const r = pickRecipient(bill.unitId, i.tenants);
     if ('reason' in r) { skipped.push({ kind, unitId: bill.unitId, reason: r.reason }); continue; }
     messages.push({ key: `${kind}:${r.tenant.id}:${bill.id}:${i.today}`, kind, priority: 'P1', tenantId: r.tenant.id, lineUserId: r.tenant.lineUserId!, unitId: bill.unitId, billId: bill.id });
+  }
+  return { messages, skipped };
+}
+
+/**
+ * 延後繳的租客還是要上傳當月電表，金額才算得出來：10、15、22 日還沒上傳就提醒，只提電表、不催繳。
+ * 跨月後租客不能補傳，所以只看當月帳單；約定日當天改由 planDeferredReminders 提醒。
+ */
+export function planDeferredMeterReminders(i: { today: string; bills: Bill[]; tenants: Tenant[]; sentKeys: Set<string>; uploadedUnitIds: Set<string>; reminderDays?: number[] }): { messages: PlannedMessage[]; skipped: Skipped[] } {
+  const kind = 'meter_deferred' as const;
+  const messages: PlannedMessage[] = [], skipped: Skipped[] = [];
+  if (!(i.reminderDays ?? [10, 15, 22]).includes(dayOfMonth(i.today))) return { messages, skipped };
+  for (const bill of i.bills) {
+    if (!bill.deferredUntil || bill.deferredUntil <= i.today || bill.period !== periodOf(i.today)) continue;
+    if (bill.status !== 'draft' || bill.hasElectricity || bill.remindersPaused || i.uploadedUnitIds.has(bill.unitId)) continue;
+    const r = pickRecipient(bill.unitId, i.tenants);
+    if ('reason' in r) { skipped.push({ kind, unitId: bill.unitId, reason: r.reason }); continue; }
+    const key = `${kind}:${r.tenant.id}:${bill.id}:${i.today}`;
+    if (i.sentKeys.has(key)) continue;
+    messages.push({ key, kind, priority: 'P1', tenantId: r.tenant.id, lineUserId: r.tenant.lineUserId!, unitId: bill.unitId, billId: bill.id });
   }
   return { messages, skipped };
 }

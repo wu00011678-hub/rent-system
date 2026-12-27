@@ -4,6 +4,23 @@ import { taipeiToday } from '@/core/dates';
 import { frequentLate, LATE_FROM_PERIOD, LATE_WINDOW_MONTHS, lateMonths, shiftPeriod, type LateBill } from '@/core/late';
 import { paymentMarks } from './payment-dates';
 
+export interface EarlierUnpaid { id: string; period: string; status: string; owed: number; deferred_until?: string | null }
+
+/**
+ * 某月份之前、到現在還沒繳清的帳單（依房間，由舊到新）。
+ * 暫停提醒的（照舊方式收款）不列；沒延後的短繳差額已併入下個月帳單，也不列，避免看起來像兩筆。
+ */
+export async function earlierUnpaid(db: SupabaseClient, period: string): Promise<Map<string, EarlierUnpaid[]>> {
+  const { data, error } = await db.from('bills').select('*').lt('period', period).in('status', ['draft', 'issued', 'partial']).neq('kind', 'final').order('period');
+  if (error) throw new Error(`earlier bills: ${error.message}`);
+  const out = new Map<string, EarlierUnpaid[]>();
+  for (const b of data ?? []) {
+    if (!b.deferred_until && (b.reminders_paused || b.status === 'partial')) continue;
+    out.set(b.unit_id, [...(out.get(b.unit_id) ?? []), { id: b.id, period: b.period, status: b.status, owed: b.total - b.paid_amount, deferred_until: b.deferred_until }]);
+  }
+  return out;
+}
+
 /** 經常遲繳的房間 → 遲繳月份。只給管理者看。 */
 export async function frequentLateUnits(db: SupabaseClient, today = taipeiToday()): Promise<Map<string, string[]>> {
   const period = today.slice(0, 7);
