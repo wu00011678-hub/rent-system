@@ -6,6 +6,7 @@ import { audit } from '@/lib/audit';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { taipeiToday } from '@/core/dates';
+import { checkPaidOn, paidDate } from '@/core/paid-on';
 import { checkDeferDate, deferralState, monthDay } from '@/core/late';
 
 /**
@@ -20,12 +21,24 @@ export async function confirmPayment(form: FormData) {
   const db = await createClient();
   const { data: bill } = await db.from('bills').select('*').eq('id', billId).single();
   if (!bill) redirect('/payments?err=' + encodeURIComponent('找不到帳單'));
+  const paidOn = String(form.get('paid_on') ?? '').trim();
+  const badDate = paidOn && checkPaidOn(paidOn, taipeiToday());
+  if (badDate) redirect('/payments?err=' + encodeURIComponent(badDate));
+  // 先存匯款日期：失敗就不動帳單
+  if (paidOn) {
+    const { data: open } = await db.from('payments').select('*').eq('bill_id', billId).is('confirmed_at', null).order('submitted_at', { ascending: false }).limit(1);
+    const proof = bill.status === 'submitted' ? open?.[0] : undefined;
+    const r = proof
+      ? paidDate(proof) === paidOn ? { error: null } : await db.from('payments').update({ paid_on: paidOn }).eq('id', proof.id)
+      : received > 0 ? await db.from('payments').insert({ bill_id: billId, amount: received, paid_on: paidOn }) : { error: null };
+    if (r.error) redirect('/payments?err=' + encodeURIComponent(r.error.message.includes('paid_on') ? '請先在 Supabase 執行 13_bill_deferral.sql' : r.error.message));
+  }
   const paid = bill.paid_amount + received;
   const status = paid >= bill.total ? 'paid' : 'partial';
   const { error } = await db.from('bills').update({ paid_amount: paid, status }).eq('id', billId);
   if (error) throw new Error(error.message);
   await db.from('payments').update({ confirmed_by: me.id, confirmed_at: new Date().toISOString() }).eq('bill_id', billId).is('confirmed_at', null);
-  await audit(createAdminClient(), me.id, 'bill.payment_confirmed', billId, { paid_amount: bill.paid_amount, status: bill.status }, { paid_amount: paid, status, received });
+  await audit(createAdminClient(), me.id, 'bill.payment_confirmed', billId, { paid_amount: bill.paid_amount, status: bill.status }, { paid_amount: paid, status, received, paid_on: paidOn || null });
   revalidatePath('/payments'); revalidatePath('/bills'); revalidatePath('/');
   const diff = bill.total - paid;
   // 延後繳的短繳、或下個月帳單早已建立時，差額不會自動帶入

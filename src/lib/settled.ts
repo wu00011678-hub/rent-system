@@ -1,6 +1,7 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
+import { paidDate } from '@/core/paid-on';
 import { settledPayments, type ConfirmEvent, type ProofRow, type Settled, type SettledBill } from '@/core/settled';
 
 /** since（含）之後確認收款的補繳紀錄；用 service role 查詢，呼叫端先檢查權限。 */
@@ -17,8 +18,8 @@ export async function settledSince(db: SupabaseClient, since: string): Promise<S
   if (!ids.size) return [];
   const [b, p] = await Promise.all([
     db.from('bills').select('*').in('id', [...ids]),
-    db.from('payments').select('bill_id, submitted_at, confirmed_at').in('bill_id', [...ids]),
+    db.from('payments').select('*').in('bill_id', [...ids]),
   ]);
   if (b.error || p.error) throw new Error(`settled: ${(b.error ?? p.error)!.message}`);
-  return settledPayments(es, (b.data ?? []) as SettledBill[], (p.data ?? []) as ProofRow[], (iso) => taipeiToday(new Date(iso)));
+  return settledPayments(es, (b.data ?? []) as SettledBill[], (p.data ?? []) as ProofRow[], (iso) => taipeiToday(new Date(iso)), paidDate);
 }

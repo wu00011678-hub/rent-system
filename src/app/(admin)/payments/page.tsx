@@ -4,7 +4,8 @@ import { money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
 import { taipeiToday } from '@/core/dates';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { deferralState } from '@/core/late';
+import { paidDate, PAID_ON_MAX_DAYS } from '@/core/paid-on';
+import { addDays, deferralState } from '@/core/late';
 import { frequentLateUnits } from '@/lib/late';
 import { DeferBadge, DeferForm, LateBadge } from '../DeferForm';
 import { confirmPayment, markPeriodPaid, rejectPayment } from './actions';
@@ -12,7 +13,7 @@ import { confirmPayment, markPeriodPaid, rejectPayment } from './actions';
 type BillRow = {
   id: string; unit_id: string; period: string; total: number; paid_amount: number; status: string; deferred_until?: string | null;
   units: { room_no: string; buildings: { name: string }; tenants: { name: string; is_active: boolean }[] };
-  payments: { id: string; amount: number; proof_path: string | null; proof_text: string | null; submitted_at: string; confirmed_at: string | null }[];
+  payments: { id: string; amount: number; proof_path: string | null; proof_text: string | null; submitted_at: string; confirmed_at: string | null; paid_on?: string | null }[];
 };
 
 /** 核對收款：先列「已回報待核對」，再列未繳／短繳（可直接登記現金或未回報的匯款）。 */
@@ -21,7 +22,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const db = await createClient();
   const [{ data }, late] = await Promise.all([db.from('bills')
-    .select('*, units(room_no, buildings(name), tenants(name, is_active)), payments(id, amount, proof_path, proof_text, submitted_at, confirmed_at)')
+    .select('*, units(room_no, buildings(name), tenants(name, is_active)), payments(*)')
     .in('status', ['submitted', 'issued', 'partial']).order('period', { ascending: false }), frequentLateUnits(db)]);
   const bills = (data ?? []) as unknown as BillRow[];
   const paths = bills.flatMap((b) => b.payments.map((p) => p.proof_path)).filter((p): p is string => !!p);
@@ -39,6 +40,9 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
   const periods = [...byPeriod.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   const label = (b: BillRow) => `${b.units.buildings.name} ${b.units.room_no} ${b.units.tenants.filter((t) => t.is_active).map((t) => t.name).join('/')}`;
 
+  /** 待核對時：租客最後一次上傳的那筆。 */
+  const latest = (b: BillRow) => b.status !== 'submitted' ? undefined : b.payments.filter((p) => !p.confirmed_at).sort((x, y) => x.submitted_at.localeCompare(y.submitted_at)).at(-1);
+
   const card = (b: BillRow) => (
     <li key={b.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 p-3">
       <div className="flex flex-wrap justify-between gap-2">
@@ -47,17 +51,21 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       </div>
       {b.payments.filter((p) => !p.confirmed_at).map((p) => (
         <div key={p.id} className="rounded-lg bg-orange-50 p-2 text-sm">
-          {rocDate(taipeiToday(new Date(p.submitted_at)))} 匯款 {money(p.amount)} 元
+          {rocDate(paidDate(p))} 匯款 {money(p.amount)} 元
+          {paidDate(p) !== taipeiToday(new Date(p.submitted_at)) && <span className="ml-1 text-slate-500">（{rocDate(taipeiToday(new Date(p.submitted_at)))} 上傳）</span>}
           {p.proof_path && signed.get(p.proof_path) && <a href={signed.get(p.proof_path)} target="_blank" rel="noreferrer" className="ml-2 text-brand-600 underline">看截圖</a>}
           {p.proof_text && <pre className="mt-1 whitespace-pre-wrap font-sans text-slate-600">{p.proof_text}</pre>}
         </div>
       ))}
       <div className="flex flex-wrap items-end gap-2">
-        <form action={confirmPayment} className="flex items-end gap-2">
+        <form action={confirmPayment} className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="bill_id" value={b.id} />
           <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">實收金額</span>
-            <input name="received" inputMode="numeric" required defaultValue={(b.payments.find((p) => !p.confirmed_at)?.amount ?? b.total - b.paid_amount)}
+            <input name="received" inputMode="numeric" required defaultValue={((latest(b) ?? b.payments.find((p) => !p.confirmed_at))?.amount ?? b.total - b.paid_amount)}
               className="w-32 rounded-lg border border-slate-300 p-2 text-right" /></label>
+          <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">匯款日期{latest(b) ? '' : '（選填）'}</span>
+            <input type="date" name="paid_on" defaultValue={latest(b) ? paidDate(latest(b)!) : ''} min={addDays(today, -PAID_ON_MAX_DAYS)} max={today}
+              className="rounded-lg border border-slate-300 p-2" /></label>
           <SubmitButton className="rounded-lg bg-emerald-600 px-4 py-2 font-bold text-white">已收款</SubmitButton>
         </form>
         {b.status === 'submitted' && (
@@ -75,7 +83,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-1 text-lg font-bold text-navy-800">待核對（{submitted.length}）</h2>
-        <p className="mb-3 text-sm text-slate-500">租客已上傳匯款證明。確認入帳後輸入實收金額，按「已收款」；金額不同時，差額會自動帶入下個月。</p>
+        <p className="mb-3 text-sm text-slate-500">租客已上傳匯款證明。對存摺時，金額或匯款日期不對就直接改，再按「已收款」；金額不同時，差額會自動帶入下個月。</p>
         {submitted.length ? <ul className="flex flex-col gap-3">{submitted.map(card)}</ul> : <p className="text-slate-500">目前沒有待核對的匯款。</p>}
       </section>
       {deferred.length > 0 && (
@@ -103,7 +111,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
       )}
       <section className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-1 text-lg font-bold text-navy-800">未繳／短繳（{unpaid.length}）</h2>
-        <p className="mb-3 text-sm text-slate-500">收到現金或沒有回報的匯款時，也可以在這裡直接登記。</p>
+        <p className="mb-3 text-sm text-slate-500">收到現金或沒有回報的匯款時，也可以在這裡直接登記。填上匯款日期，報表就會用那一天。</p>
         {unpaid.length ? <ul className="flex flex-col gap-3">{unpaid.map(card)}</ul> : <p className="text-slate-500">沒有未繳帳單。</p>}
       </section>
     </div>

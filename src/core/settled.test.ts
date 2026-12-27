@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { reportStatus, settledPayments, type ConfirmEvent, type SettledBill } from './settled';
+import { checkPaidOn, paidDate } from './paid-on';
+import { reportStatus, settledPayments, type ConfirmEvent, type ProofRow, type SettledBill } from './settled';
 
 const bill = (o: Partial<SettledBill> = {}): SettledBill => ({ id: 'b', unit_id: 'u', period: '2027-03', kind: 'regular', reminders_paused: false, deferred_until: null, ...o });
 const confirm = (at: string, received = 9500, status = 'paid'): ConfirmEvent => ({ action: 'bill.payment_confirmed', target: 'b', at, before: null, after: { received, status } });
 const day = (iso: string) => iso.slice(0, 10);
-const run = (e: ConfirmEvent[], b = bill(), proofs: { bill_id: string; submitted_at: string; confirmed_at: string | null }[] = []) => settledPayments(e, [b], proofs, day);
+const run = (e: ConfirmEvent[], b = bill(), proofs: ProofRow[] = []) => settledPayments(e, [b], proofs, day, (p) => p.paid_on ?? day(p.submitted_at));
 
 describe('補繳紀錄', () => {
   it('日期以匯款證明為準；沒有證明用確認收款日', () => {
@@ -12,6 +13,14 @@ describe('補繳紀錄', () => {
     expect(run([confirm(at)], bill(), [{ bill_id: 'b', submitted_at: '2027-04-08T03:00:00Z', confirmed_at: '2027-04-09T02:59:59Z' }])[0])
       .toMatchObject({ paidOn: '2027-04-08', hasProof: true, amount: 9500, settled: true });
     expect(run([confirm(at)])[0]).toMatchObject({ paidOn: '2027-04-09', hasProof: false });
+  });
+  it('有填匯款日就用匯款日；三月底匯款、四月才上傳不算補繳', () => {
+    const p = { bill_id: 'b', submitted_at: '2027-04-10T03:00:00Z', confirmed_at: '2027-04-16T03:00:00Z' };
+    expect(run([confirm(p.confirmed_at)], bill(), [{ ...p, paid_on: '2027-04-08' }])[0]!.paidOn).toBe('2027-04-08');
+    expect(run([confirm(p.confirmed_at)], bill(), [{ ...p, paid_on: '2027-03-31' }])).toEqual([]);
+    expect(paidDate({ submitted_at: '2027-04-09T17:00:00Z' })).toBe('2027-04-10');
+    expect(checkPaidOn('2027-04-08', '2027-04-10')).toBeNull();
+    for (const d of ['2027-04-11', '2026-04-08', '2027-02-30', '']) expect(checkPaidOn(d, '2027-04-10')).toBeTruthy();
   });
   it('分兩次補繳列兩筆，各用自己的證明日期', () => {
     const xs = run([confirm('2027-04-09T03:00:00Z', 5000, 'partial'), confirm('2027-04-20T03:00:00Z', 4500)], bill(), [
