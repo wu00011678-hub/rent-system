@@ -25,6 +25,8 @@ function fakeDb(tables: Record<string, Row[]>) {
       select: () => q,
       eq: (k: string, v: unknown) => { tests.push((r) => r[k] === v); return q; },
       gte: (k: string, v: string) => { tests.push((r) => String(r[k]) >= v); return q; },
+      neq: (k: string, v: unknown) => { tests.push((r) => r[k] !== v); return q; },
+      in: (k: string, vs: unknown[]) => { tests.push((r) => vs.includes(r[k])); return q; },
       not: (k: string) => { tests.push((r) => r[k] != null); return q; },
       insert: (row: Row) => { op = () => {
         if (name === 'notifications_log' && rows.some((r) => ['kind', 'target', 'scheduled_for'].every((k) => r[k] === row[k]))) return { error: 'dup' };
@@ -84,6 +86,12 @@ describe('每晚摘要收件人', () => {
     expect(calls()[1]![1][0]!.text).toContain('待確認匯款 1 筆');
     expect(calls()[1]![1][0]!.text).not.toContain('後台');
     expect((await sendDailyDigest(db)).sent).toBe(0);
+  });
+  it('延後繳標註：管理員與檢視者的摘要都看得到', async () => {
+    const units = { room_no: '3A', buildings: { name: '仁和路' }, tenants: [{ name: '王小明', is_active: true }] };
+    await sendDailyDigest(fakeDb({ ...tables(), bills: [{ id: 'b1', kind: 'regular', period: '2027-01', status: 'issued', total: 9000, paid_amount: 0, deferred_until: '2999-02-05', units }] }));
+    expect(calls().map((c) => c[0])).toEqual(['UA', 'UV']);
+    for (const c of calls()) expect(c[1][0]!.text).toContain('3A 王小明（1月，約定 2/5） 9,000元');
   });
   it('沒有事項不發', async () => {
     await sendDailyDigest(fakeDb({ ...tables(), bills: [] }));

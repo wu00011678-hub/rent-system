@@ -16,6 +16,7 @@ export interface BillRow {
   kwh: number | null; electricity: number; water_fee: number; carry_over: number; adjustment: number;
   total: number; paid_amount: number; status: string; note: string | null; reminders_paused: boolean;
   kind: 'regular' | 'move_in' | 'final'; deposit: number; prorate_note: string | null;
+  deferred_until?: string | null; // 內部標註：約定延後繳納日
 }
 export interface UnitRow {
   id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; status: string;

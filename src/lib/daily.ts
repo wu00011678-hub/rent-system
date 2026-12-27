@@ -2,9 +2,10 @@ import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { push } from '@/lib/line/client';
 import { composeMessage, leaseQuickReply } from '@/lib/notify-text';
-import { mergeByTenant, planLeaseReminders, planRentReminders, planWaterReminders, type PlannedMessage } from '@/core/reminders';
+import { mergeByTenant, planDeferredReminders, planLeaseReminders, planRentReminders, planWaterReminders, type PlannedMessage } from '@/core/reminders';
 import { gateByQuota } from '@/core/quota';
 import { taipeiToday } from '@/core/dates';
+import { addDays } from '@/core/late';
 import { prevPeriodOf } from '@/lib/meter';
 import type { Bill, Lease, Tenant } from '@/core/types';
 import { activateUpcomingLeases } from '@/lib/renewal';
@@ -50,7 +51,7 @@ export async function runDaily(dry: boolean) {
 
   // ── 1. 當月帳單（draft）：有在租租客的房間 ──
   const occupied = new Set(tRows.map((t) => t.unit_id));
-  const prevBills = must(await db.from('bills').select('unit_id, total, paid_amount, status').eq('period', prevPeriodOf(period)).neq('kind', 'final'), 'prev bills') as { unit_id: string; total: number; paid_amount: number; status: string }[];
+  const prevBills = must(await db.from('bills').select('*').eq('period', prevPeriodOf(period)).neq('kind', 'final'), 'prev bills') as { unit_id: string; total: number; paid_amount: number; status: string; deferred_until?: string | null }[];
   const prevByUnit = new Map(prevBills.map((b) => [b.unit_id, b]));
   // 已有本月帳單（含入住首期）、或入住首期在之後月份（還沒入住）的房間不建
   const { data: openBills } = await db.from('bills').select('unit_id, period, kind').gte('period', period).neq('kind', 'final');
@@ -58,8 +59,9 @@ export async function runDaily(dry: boolean) {
   const newBills = units.filter((u) => occupied.has(u.id) && !skipUnits.has(u.id)).map((u) => {
     const lease = lRows.find((l) => l.unit_id === u.id);
     const prev = prevByUnit.get(u.id);
-    // 前期結轉：上月已核對（paid／partial）才自動帶入差額；其他情況由管理員手動調整
-    const carry = prev && (prev.status === 'paid' || prev.status === 'partial') ? prev.total - prev.paid_amount : 0;
+    // 前期結轉：上月已核對（paid／partial）才自動帶入差額；其他情況由管理員手動調整。
+    // 約好延後繳的短繳留在原月份分開收，不併入本月，避免同一筆錢算兩次。
+    const carry = prev && (prev.status === 'paid' || (prev.status === 'partial' && !prev.deferred_until)) ? prev.total - prev.paid_amount : 0;
     const rent = lease?.rent ?? u.base_rent;
     return { unit_id: u.id, period, rent, carry_over: carry, total: rent + carry, status: 'draft', due_date: `${period}-${String(settings.get('due_day') ?? 10).padStart(2, '0')}` };
   });
@@ -71,12 +73,13 @@ export async function runDaily(dry: boolean) {
   }
 
   const bRows = must(await db.from('bills').select('*').eq('period', period).neq('kind', 'final'), 'bills') as
-    { id: string; unit_id: string; period: string; rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: Bill['status']; reminders_paused: boolean; deposit: number; prorate_note: string | null }[];
+    { id: string; unit_id: string; period: string; rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; status: Bill['status']; reminders_paused: boolean; deposit: number; prorate_note: string | null; deferred_until?: string | null }[];
   const unitById = new Map(units.map((u) => [u.id, u]));
 
   // ── 2. 規劃提醒 ──
   const tenants: Tenant[] = tRows.map((t) => ({ id: t.id, unitId: t.unit_id, name: t.name, phoneLast4: t.phone_last4, lineUserId: t.line_user_id, lineStatus: t.line_status, isPrimaryContact: t.is_primary_contact, isActive: t.is_active }));
-  const bills: Bill[] = bRows.map((b) => ({ id: b.id, unitId: b.unit_id, period: b.period, total: b.total, status: b.status, hasElectricity: b.status !== 'draft' || unitById.get(b.unit_id)?.type === 'shop', remindersPaused: b.reminders_paused }));
+  const toBill = (b: (typeof bRows)[number]): Bill => ({ id: b.id, unitId: b.unit_id, period: b.period, total: b.total, status: b.status, hasElectricity: b.status !== 'draft' || unitById.get(b.unit_id)?.type === 'shop', remindersPaused: b.reminders_paused, deferredUntil: b.deferred_until });
+  const bills = bRows.map(toBill);
   const leases: Lease[] = lRows.filter((l) => l.end_date && !renewedUnits.has(l.unit_id)).map((l) => ({ id: l.id, unitId: l.unit_id, endDate: l.end_date!, renewalStatus: l.renewal_status, status: l.status }));
   const noBank = new Set(units.filter((u) => !bankOf.get(u.id)!.bank_account).map((u) => u.id));
   const shopIds = units.filter((u) => u.type === 'shop' && occupied.has(u.id)).map((u) => u.id);
@@ -91,9 +94,18 @@ export async function runDaily(dry: boolean) {
     `${r.kind}:${r.target}:${r.bill_id}:${r.scheduled_for}`));
 
   const rent = planRentReminders({ today, bills, tenants, sentKeys, reminderDays, noBankAccountUnitIds: noBank });
+  // 延後繳：約定日到了還沒繳（含前幾個月的帳單）。欄位還沒建立時查詢會失敗，視為沒有。
+  const { data: dRows } = await db.from('bills').select('*').neq('kind', 'final').in('status', ['draft', 'issued', 'partial'])
+    .gte('deferred_until', addDays(today, -3)).lte('deferred_until', today);
+  const dueRows = (dRows ?? []) as (typeof bRows[number] & { paid_amount: number; deferred_until: string })[];
+  const { data: dLogs } = dueRows.length
+    ? await db.from('notifications_log').select('bill_id, scheduled_for').eq('kind', 'rent_deferred').in('bill_id', dueRows.map((b) => b.id))
+    : { data: [] };
+  const reminded = new Set(dueRows.filter((b) => (dLogs ?? []).some((l) => l.bill_id === b.id && l.scheduled_for >= b.deferred_until)).map((b) => b.id));
+  const deferral = planDeferredReminders({ today, bills: dueRows.map(toBill), tenants, remindedBillIds: reminded, noBankAccountUnitIds: noBank });
   const lease = planLeaseReminders({ today, leases, tenants, sentKeys, alertDays: leaseDays });
   const water = planWaterReminders({ today, shopUnitIds: shopIds, uploadedUnitIds: new Set((waterUp ?? []).map((w) => w.unit_id)), tenants, sentKeys, months: waterMonths });
-  const planned: PlannedMessage[] = [...rent.messages, ...lease.messages, ...water.messages];
+  const planned: PlannedMessage[] = [...rent.messages, ...deferral.messages, ...lease.messages, ...water.messages];
   const merged = mergeByTenant(planned);
 
   // ── 3. 額度：以 LINE 回報的本月用量為準 ──
@@ -113,14 +125,17 @@ export async function runDaily(dry: boolean) {
   };
   const monthLabel = `${Number(period.slice(5))} 月`;
   const result = { today, dry, billsCreated, leasesActivated, planned: planned.length, merged: merged.length, sent: 0, failed: 0, deferred: gated.deferred.length,
-    skipped: [...rent.skipped, ...lease.skipped, ...water.skipped], used, warn70: gated.warn70 };
+    skipped: [...rent.skipped, ...deferral.skipped, ...lease.skipped, ...water.skipped], used, warn70: gated.warn70 };
   const buildMessage = (m: (typeof merged)[number]) => {
     const first = byKey.get(m.keys[0]!)!;
     const u = unitById.get(first.unitId)!;
     const bill = bRows.find((b) => b.unit_id === u.id);
     const leaseMsg = planned.find((p) => m.keys.includes(p.key) && p.kind === 'lease_45');
     const leaseRow = lRows.find((l) => l.unit_id === u.id);
+    const dueBills = dueRows.filter((b) => m.keys.some((k) => byKey.get(k)?.kind === 'rent_deferred' && byKey.get(k)?.billId === b.id))
+      .map((b) => ({ monthLabel: `${Number(b.period.slice(5))} 月`, owed: b.total - b.paid_amount, hasReading: b.status !== 'draft' || u.type === 'shop' }));
     const text = composeMessage(m.kinds, {
+      dueBills,
       label: `${u.buildings.name} ${u.room_no}`, monthLabel, bank: bankOf.get(u.id)!, leaseEnd: leaseRow?.end_date ?? null,
       bill: bill ? { ...bill, hasReading: bill.status !== 'draft' || u.type === 'shop' } : null,
     });

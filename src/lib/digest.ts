@@ -3,7 +3,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
 import { push } from './line/client';
 import { boundViewers } from './viewer';
-import { findPending, formatPending, type PendingBill, type PendingUnit } from './pending';
+import { frequentLateUnits } from './late';
+import { findPending, formatDeferrals, formatFrequentLate, formatPending, type DeferredItem, type PendingBill, type PendingUnit } from './pending';
 
 export function siteUrl() {
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
@@ -14,11 +15,11 @@ const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
 
 const ADMIN_HINT = '（請到「通知」頁查看）'; // 只給管理員看
 
-export interface Digest { text: string; viewerText: string; hasContent: boolean }
+export interface Digest { text: string; viewerText: string; hasContent: boolean; viewerHasContent: boolean }
 
 /**
  * 管理員摘要（規格 §11：每日 20:00）。since＝統計「新」事項的起點；待處理數量為目前總數。
- * text 給管理員；viewerText 給檢視者，內容相同但不含後台連結（他們沒有後台帳號）。
+ * text 給管理員；viewerText 給檢視者，不含後台連結（他們沒有後台帳號）與經常遲繳名單（只提醒管理者）。
  */
 export async function buildDigest(db: SupabaseClient, since: Date): Promise<Digest> {
   const s = since.toISOString();
@@ -43,12 +44,37 @@ export async function buildDigest(db: SupabaseClient, since: Date): Promise<Dige
   if (n(bound)) lines.push(`・新綁定 LINE ${n(bound)} 位`);
   if (n(renewals)) lines.push(`・續約回覆 ${n(renewals)} 則`);
   const today = taipeiToday();
-  lines.push(...await pendingLines(db, today));
+  lines.push(...await pendingLines(db, today), ...await deferralLines(db, today));
+  const adminOnly = await lateLines(db, today);
   const d = new Date(`${today}T00:00:00Z`);
   const title = `【管理摘要】${Number(today.slice(5, 7))}/${Number(today.slice(8, 10))}（${WEEK[d.getUTCDay()]}）`;
-  const body = `${title}\n${lines.length ? lines.join('\n') : '今天沒有需要處理的事項。'}`;
-  const viewerText = body.replace(ADMIN_HINT, '');
-  return { hasContent: lines.length > 0, viewerText, text: lines.length ? `${body}\n\n後台：${siteUrl()}` : body };
+  const body = (xs: string[]) => `${title}\n${xs.length ? xs.join('\n') : '今天沒有需要處理的事項。'}`;
+  const all = [...lines, ...adminOnly];
+  return {
+    hasContent: all.length > 0, viewerHasContent: lines.length > 0,
+    viewerText: body(lines).replace(ADMIN_HINT, ''), text: all.length ? `${body(all)}\n\n後台：${siteUrl()}` : body(all),
+  };
+}
+
+type UnitName = { room_no: string; buildings: { name: string }; tenants: { name: string; is_active: boolean }[] };
+const place = (u: UnitName) => ({ building: u.buildings.name, room_no: u.room_no, names: u.tenants.filter((t) => t.is_active).map((t) => t.name) });
+
+/** 延後繳名單。資料庫還沒加欄位時查詢會失敗，視為沒有。 */
+async function deferralLines(db: SupabaseClient, today: string): Promise<string[]> {
+  const { data } = await db.from('bills').select('period, status, total, paid_amount, deferred_until, units(room_no, buildings(name), tenants(name, is_active))')
+    .not('deferred_until', 'is', null).in('status', ['draft', 'issued', 'partial']).neq('kind', 'final');
+  type B = { period: string; status: string; total: number; paid_amount: number; deferred_until: string; units: UnitName };
+  const xs: DeferredItem[] = ((data ?? []) as unknown as B[]).map((b) => ({ ...place(b.units), period: b.period, status: b.status, deferred_until: b.deferred_until, owed: b.total - b.paid_amount }));
+  return formatDeferrals(xs, today);
+}
+
+/** 經常遲繳：每月 1 日（提早約時間）與 16 日（剛過寬限期）各提醒管理者一次，不每天重複。 */
+async function lateLines(db: SupabaseClient, today: string): Promise<string[]> {
+  if (![1, 16].includes(Number(today.slice(8, 10)))) return [];
+  const late = await frequentLateUnits(db, today).catch((e) => { console.error('late units failed', e); return new Map<string, string[]>(); });
+  if (!late.size) return [];
+  const { data } = await db.from('units').select('id, room_no, buildings(name), tenants(name, is_active)').in('id', [...late.keys()]);
+  return formatFrequentLate(((data ?? []) as unknown as (UnitName & { id: string })[]).map((u) => ({ ...place(u), period: '', count: late.get(u.id)!.length })).filter((x) => x.names.length));
 }
 
 /** 已綁定 LINE 的房間中，還沒上傳電表／還沒匯款的名單（見 pending.ts）。 */
@@ -66,7 +92,7 @@ async function pendingLines(db: SupabaseClient, today: string): Promise<string[]
   const ids = [...units.keys()];
   const period = today.slice(0, 7);
   const [bills, reads] = await Promise.all([
-    db.from('bills').select('unit_id, period, status, kind, total, paid_amount, reminders_paused')
+    db.from('bills').select('*')
       .in('unit_id', ids).in('status', ['draft', 'issued', 'partial']).lte('period', period),
     db.from('meter_readings').select('unit_id').in('unit_id', ids).eq('period', period).eq('meter_type', 'electric'),
   ]);
@@ -89,7 +115,7 @@ export async function sendDailyDigest(db: SupabaseClient, dry = false) {
   const targets = [
     ...admins.map((a) => ({ id: a.id, to: a.line_user_id, text: digest.text, kind: 'admin_digest' })),
     // 同一個 LINE 已是管理員就不重複發
-    ...viewers.filter((v) => !adminLines.has(v.line_user_id)).map((v) => ({ id: v.id, to: v.line_user_id, text: digest.viewerText, kind: 'viewer_digest' })),
+    ...viewers.filter((v) => digest.viewerHasContent && !adminLines.has(v.line_user_id)).map((v) => ({ id: v.id, to: v.line_user_id, text: digest.viewerText, kind: 'viewer_digest' })),
   ];
   const today = taipeiToday();
   let sent = 0;

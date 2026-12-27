@@ -2,7 +2,10 @@ import Link from 'next/link';
 import { activeLease, compareRoom, getBills, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, money, rocDate, rocPeriod, STATUS_LABEL } from '@/lib/format';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
 import { paymentMarks } from '@/lib/payment-dates';
+import { frequentLateUnits } from '@/lib/late';
+import { DeferBadge, DeferForm, LateBadge } from '../DeferForm';
 import { PeriodPicker } from '../PeriodPicker';
 import { PhotosZipButton } from './PhotosZipButton';
 
@@ -27,12 +30,12 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 /** 月度總表：版面比照現有 Excel（規格 4.7、4.8）。 */
-export default async function BillsPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
+export default async function BillsPage({ searchParams }: { searchParams: Promise<{ period?: string; ok?: string; err?: string }> }) {
   const sp = await searchParams;
   const period = isPeriod(sp.period) ? sp.period : currentPeriod();
   const [buildings, units, bills] = await Promise.all([getBuildings(), getUnits(), getBills(period)]);
   const billByUnit = new Map(bills.map((b) => [b.unit_id, b]));
-  const proofs = await proofLinks(bills.map((b) => b.id));
+  const [proofs, late] = await Promise.all([proofLinks(bills.map((b) => b.id)), frequentLateUnits(await createClient())]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -43,6 +46,8 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
           <a href={`/api/export/monthly?period=${period}`} className="rounded-xl bg-brand-500 px-4 py-2 font-bold text-white">匯出 {rocPeriod(period)} .xlsx</a>
         </div>
       </div>
+      {sp.ok && <p className="rounded-lg bg-emerald-50 p-3 text-emerald-800">{sp.ok}</p>}
+      {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
       {buildings.map((b) => {
         const rows = units.filter((u) => u.building_id === b.id).sort((x, y) => compareRoom(x.room_no, y.room_no));
         const rentSum = rows.reduce((a, u) => a + (billByUnit.get(u.id)?.rent ?? 0), 0);
@@ -71,7 +76,7 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                     const subsidy = u.tenants.some((t) => t.is_active && t.has_subsidy);
                     return (
                       <tr key={u.id} className="border-t border-slate-100">
-                        <td className="whitespace-nowrap px-2 py-2 font-medium">{u.room_no === '店面' ? '' : u.room_no}{names || <span className="text-slate-400">（空房）</span>}{manager && '(管)'}</td>
+                        <td className="whitespace-nowrap px-2 py-2 font-medium">{u.room_no === '店面' ? '' : u.room_no}{names || <span className="text-slate-400">（空房）</span>}{manager && '(管)'}{names && late.has(u.id) && <div><LateBadge months={late.get(u.id)} /></div>}</td>
                         <td className="px-2 py-2">{rocDate(lease?.start_date)}</td>
                         <td className="px-2 py-2">{rocDate(lease?.end_date)}</td>
                         <td className="px-2 py-2 text-right">{bill ? money(bill.rent) : ''}</td>
@@ -86,7 +91,9 @@ export default async function BillsPage({ searchParams }: { searchParams: Promis
                               {rocDate(p.date)} 匯款
                               {p.url && <a href={p.url} target="_blank" rel="noreferrer" className="ml-1 text-brand-600 underline">看截圖</a>}
                             </div>
-                          ))}</td>
+                          ))}
+                          {bill && <div className="mt-1"><DeferBadge bill={bill} /></div>}
+                          {bill && bill.kind !== 'final' && <DeferForm bill={bill} back={`/bills?period=${period}`} />}</td>
                         <td className="max-w-48 px-2 py-2 text-slate-600">{bill?.note}</td>
                         <td className="px-2 py-2">{subsidy ? '有' : ''}</td>
                       </tr>

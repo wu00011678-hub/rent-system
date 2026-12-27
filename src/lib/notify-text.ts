@@ -6,6 +6,8 @@ export interface NotifyContext {
   label: string;                 // 仁和路 3A
   monthLabel: string;            // 12 月
   bill?: { rent: number; electricity: number; carry_over: number; adjustment: number; water_fee: number; total: number; hasReading: boolean; deposit?: number; prorate_note?: string | null } | null;
+  /** 約定日到了還沒繳的帳單（可能是前幾個月）。文案不提「延後」標註。 */
+  dueBills?: { monthLabel: string; owed: number; hasReading: boolean }[];
   leaseEnd?: string | null;      // ISO
   bank: BankInfo;
 }
@@ -27,6 +29,15 @@ export function composeMessage(kinds: MessageKind[], c: NotifyContext): string {
   const out: string[] = [];
   const bank = bankBlock(c.bank);
   const k = new Set(kinds);
+  if (k.has('rent_deferred') && c.dueBills?.length) {
+    for (const b of c.dueBills) out.push(b.hasReading
+      ? `【${c.label}】提醒您，${b.monthLabel}款項 ${fmt(b.owed)} 元目前尚未收到，請於今天完成匯款，並點選單上傳匯款證明。`
+      : `【${c.label}】提醒您，${b.monthLabel}租金目前尚未收到，請與管理員聯絡確認金額。`);
+    const more = c.bill && (k.has('rent_10') || k.has('rent_15') || k.has('rent_22'));
+    if (more || c.dueBills.length > 1) out.push('不同月份的款項請分開匯款。');
+    if (more) out.push('', '──────');
+    else if (bank) out.push('', bank);
+  }
   if (k.has('rent_10') && c.bill) {
     if (c.bill.hasReading) out.push(`【${c.label}】${c.monthLabel}租金通知`, billLine(c.bill), `應繳總額：${fmt(c.bill.total)} 元`);
     else out.push(`【${c.label}】${c.monthLabel}租金通知`, `本月租金 ${fmt(c.bill.rent)} 元，電費需待您上傳電表度數後計算。`, '請點選單「上傳電表度數」。');
