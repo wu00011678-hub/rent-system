@@ -80,3 +80,16 @@ export function formatFrequentLate(xs: (PendingItem & { count: number })[]): str
   if (!xs.length) return [];
   return [`・經常遲繳 ${xs.length} 間，建議先約好繳納日：`, ...byBuilding(sortItems(xs), (x) => `${who(x)}（近 6 個月 ${(x as PendingItem & { count: number }).count} 次）`)];
 }
+
+/** 補繳前月租金（剛確認收款的）。 */
+export function formatSettled(xs: (PendingItem & { paidOn: string; hasProof: boolean; settled: boolean })[]): string[] {
+  const label = (x: PendingItem) => {
+    const s = x as PendingItem & { paidOn: string; hasProof: boolean; settled: boolean };
+    return `${who(x)} ${Number(x.period.slice(5, 7))}月 ${(x.owed ?? 0).toLocaleString('zh-TW')}元（${monthDay(s.paidOn)} ${s.hasProof ? '匯款' : '確認收款'}）`;
+  };
+  const done = xs.filter((x) => x.settled), part = xs.filter((x) => !x.settled);
+  return [
+    ...(done.length ? [`・補繳完成 ${done.length} 筆：`, ...byBuilding(sortItems(done), label)] : []),
+    ...(part.length ? [`・部分補繳 ${part.length} 筆（還沒繳清）：`, ...byBuilding(sortItems(part), label)] : []),
+  ];
+}

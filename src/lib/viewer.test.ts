@@ -26,6 +26,7 @@ function fakeDb(tables: Record<string, Row[]>) {
       eq: (k: string, v: unknown) => { tests.push((r) => r[k] === v); return q; },
       gte: (k: string, v: string) => { tests.push((r) => String(r[k]) >= v); return q; },
       neq: (k: string, v: unknown) => { tests.push((r) => r[k] !== v); return q; },
+      order: () => q,
       in: (k: string, vs: unknown[]) => { tests.push((r) => vs.includes(r[k])); return q; },
       not: (k: string) => { tests.push((r) => r[k] != null); return q; },
       insert: (row: Row) => { op = () => {
