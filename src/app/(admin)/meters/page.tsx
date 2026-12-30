@@ -6,6 +6,7 @@ import { currentPeriod, isPeriod, rocPeriod } from '@/lib/format';
 import { latestByUnit, unpaidBlanks, type UnpaidBlank } from '@/lib/meter';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { DeferBadge } from '../DeferForm';
 import { PeriodPicker } from '../PeriodPicker';
 import { setReadings } from './actions';
 
@@ -22,7 +23,7 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
   const db = await createClient();
   const [buildings, units, { data: bills }, { data: meters }] = await Promise.all([
     getBuildings(), getUnits(),
-    db.from('bills').select('unit_id, period, curr_reading, kind, status').lte('period', period),
+    db.from('bills').select('*').lte('period', period),
     db.from('meter_readings').select('unit_id, period, reading, submitted_at, submitted_by, photo_path, flag').eq('meter_type', 'electric').lte('period', period),
   ]);
   const uploadWin = await getSetting<{ from: number; to: number }>(db, 'upload_window', { from: 1, to: 9 });
@@ -89,6 +90,7 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
                       {flags?.map((f) => (
                         <div key={f.period} className="my-1 mr-1 inline-block rounded-full bg-red-600 px-2.5 py-0.5 text-sm font-bold text-white">{Number(f.period.slice(5))}月空白・{f.partial ? '未繳清' : '未繳租金'}</div>
                       ))}
+                      {flags?.map((f) => { const own = (bills ?? []).find((x) => x.unit_id === u.id && x.period === f.period && x.kind === 'regular'); return own && <DeferBadge key={`d${f.period}`} bill={own} />; })}
                       {stale && <div className="text-sm text-orange-700">尚無{rocPeriod(last)}度數{prev && `（最近一次：${prev.reading}，${rocPeriod(prev.period)}）`}</div>}
                       <div className="text-sm text-slate-500">
                         本月上傳：{now ? <>{now.reading}{prev && ` ・用電 ${now.reading - prev.reading} 度`}{now.flag === 'abnormal' && <span className="ml-1 text-red-600">用電異常</span>}

@@ -1,6 +1,9 @@
 import { SubmitButton } from '@/app/SubmitButton';
 import Link from 'next/link';
 import { compareRoom, getBuildings, getUnits, type TenantRow, type UnitRow } from '@/lib/data';
+import { createClient } from '@/lib/supabase/server';
+import { frequentLateUnits } from '@/lib/late';
+import { LateBadge } from '../DeferForm';
 import { setPhoneLast4 } from '../actions';
 
 const FILTERS: Record<string, { label: string; fn: (t: TenantRow) => boolean }> = {
@@ -20,7 +23,7 @@ function lineBadge(t: TenantRow) {
 export default async function TenantsPage({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
   const { f } = await searchParams;
   const filter = f ? FILTERS[f] : undefined;
-  const [buildings, units] = await Promise.all([getBuildings(), getUnits()]);
+  const [buildings, units, late] = await Promise.all([getBuildings(), getUnits(), frequentLateUnits(await createClient())]);
   const shown = (u: UnitRow) => u.tenants.filter((t) => (filter ? filter.fn(t) : t.is_active))
     .sort((a, b) => Number(b.is_primary_contact) - Number(a.is_primary_contact));
 
@@ -45,7 +48,7 @@ export default async function TenantsPage({ searchParams }: { searchParams: Prom
               {rooms.map(({ u, list }) => (
                 <div key={u.id} className="rounded-2xl bg-white p-3 shadow-sm">
                   <Link href={`/units/${u.id}`} className="mb-2 flex items-center justify-between rounded-lg bg-navy-50 px-3 py-2">
-                    <span className="text-lg font-bold text-navy-800">{u.room_no}</span>
+                    <span className="text-lg font-bold text-navy-800">{u.room_no} {u.tenants.some((t) => t.is_active) && <LateBadge months={late.get(u.id)} />}</span>
                     <span className="text-sm text-navy-700">{list.length === 0 ? '空房・新增租客 ›' : `${list.length} 位租客・管理 ›`}</span>
                   </Link>
                   <ul className="divide-y divide-slate-100">

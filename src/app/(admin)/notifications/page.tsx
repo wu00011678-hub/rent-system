@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 export const dynamic = 'force-dynamic';
 
 const KIND: Record<string, string> = {
-  rent_10: '10 日帳單', rent_15: '15 日催繳', rent_22: '22 日催繳', lease_45: '合約 45 天', lease_30: '合約 30 天', water_1: '水表提醒', water_8: '水表再提醒',
+  rent_10: '10 日帳單', rent_15: '15 日催繳', rent_22: '22 日催繳', rent_deferred: '約定日提醒', meter_deferred: '電表提醒（延後繳）', lease_45: '合約 45 天', lease_30: '合約 30 天', water_1: '水表提醒', water_8: '水表再提醒',
   admin_digest: '管理摘要', viewer_digest: '檢視者摘要', admin_task: '提醒事項',
 };
 const REASON: Record<string, string> = { no_line_bound: '未綁定 LINE', blocked: '已封鎖', paused: '暫停提醒', no_bank_account: '該棟未填收款帳戶' };

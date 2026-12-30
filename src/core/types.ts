@@ -12,6 +12,8 @@ export interface Unit { id: string; buildingId: string; roomNo: string; type: 'r
 export interface Bill {
   id: string; unitId: string; period: string; total: number;
   status: BillStatus; hasElectricity: boolean; remindersPaused: boolean;
+  /** 約定延後繳納日（內部標註）。 */
+  deferredUntil?: string | null;
 }
 export type LeaseStatus = 'active' | 'ended' | 'terminated';
 export interface Lease { id: string; unitId: string; endDate: string; renewalStatus: RenewalStatus; status?: LeaseStatus }

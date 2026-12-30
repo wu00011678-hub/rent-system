@@ -7,6 +7,7 @@ interface Data {
   building: string; roomNo: string; name: string;
   bank: { bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null };
   bill: { id: string; period: string; total: number; paid_amount: number; status: string } | null;
+  today: string; minDate: string;
 }
 const money = (n: number) => n.toLocaleString('zh-TW');
 
@@ -16,6 +17,7 @@ export default function PaymentPage() {
   const [d, setD] = useState<Data | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [amount, setAmount] = useState('');
+  const [paidOn, setPaidOn] = useState('');
   const [last5, setLast5] = useState('');
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<File | null>(null);
@@ -27,7 +29,7 @@ export default function PaymentPage() {
     if (liff.status !== 'ready') return;
     liffFetch<Data>(liff.idToken, '/api/liff/payment').then((r) => {
       if (!r.ok) return setLoadErr(r.data.error ?? '載入失敗');
-      setD(r.data);
+      setD(r.data); setPaidOn(r.data.today);
       if (r.data.bill) setAmount(String(r.data.bill.total - r.data.bill.paid_amount));
     });
   }, [liff]);
@@ -38,7 +40,7 @@ export default function PaymentPage() {
     if (!photo && !text.trim()) return setError('請上傳轉帳截圖，或貼上網銀轉帳文字');
     setBusy(true); setError('');
     const body = new FormData();
-    body.set('bill_id', d.bill.id); body.set('amount', amount); body.set('last5', last5); body.set('proof_text', text);
+    body.set('bill_id', d.bill.id); body.set('amount', amount); body.set('paid_on', paidOn); body.set('last5', last5); body.set('proof_text', text);
     if (photo) body.set('photo', new File([await compressImage(photo)], 'proof.jpg', { type: 'image/jpeg' }));
     const r = await liffFetch<{ amount: number }>(liff.idToken, '/api/liff/payment', { method: 'POST', body });
     setBusy(false);
@@ -68,6 +70,9 @@ export default function PaymentPage() {
           {d.bill.status === 'submitted' && <Notice tone="warn">您已回報過一次，若是補匯或更正可再上傳。</Notice>}
           <label className="flex flex-col gap-1"><span className="font-medium">匯款金額</span>
             <input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))} inputMode="numeric" className={field} /></label>
+          <label className="flex flex-col gap-1"><span className="font-medium">匯款日期</span>
+            <input type="date" value={paidOn} min={d.minDate} max={d.today} required onChange={(e) => setPaidOn(e.target.value)} className={field} />
+            <span className="text-sm text-slate-500">不是今天匯的，請改成實際匯款那天</span></label>
           <label className="flex flex-col gap-1"><span className="font-medium">匯款帳號後五碼（選填）</span>
             <input value={last5} onChange={(e) => setLast5(e.target.value.replace(/\D/g, '').slice(0, 5))} inputMode="numeric" className={field} /></label>
           <label className="flex flex-col gap-2"><span className="font-medium">轉帳截圖</span>
