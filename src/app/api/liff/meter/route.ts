@@ -1,4 +1,5 @@
 import { calcBill, isAbnormalUsage } from '@/core/billing';
+import { unitCotenantFee } from '@/lib/cotenant';
 import { dayOfMonth } from '@/core/dates';
 import { getSetting, tenantFromRequest } from '@/lib/tenant-context';
 import { usablePreviousReading } from '@/lib/meter';
@@ -61,7 +62,7 @@ export async function POST(req: Request) {
   let base = bill;
   if (!base) {
     const { data: lease } = await db.from('leases').select('rent').eq('unit_id', unit.id).eq('status', 'active').order('end_date', { ascending: false }).limit(1).maybeSingle();
-    const created = await db.from('bills').insert({ unit_id: unit.id, period, rent: lease?.rent ?? unit.base_rent, status: 'draft' }).select('*').single();
+    const created = await db.from('bills').insert({ unit_id: unit.id, period, rent: (lease?.rent ?? unit.base_rent) + await unitCotenantFee(db, unit.id), status: 'draft' }).select('*').single();
     if (created.error) return err('建立帳單失敗，請聯絡管理員', 500);
     base = created.data;
   }

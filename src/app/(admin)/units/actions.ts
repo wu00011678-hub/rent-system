@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth';
 import { audit } from '@/lib/audit';
 import { createClient } from '@/lib/supabase/server';
+import { applyFeeToCurrentBill } from '@/lib/cotenant';
 import { createAdminClient } from '@/lib/supabase/admin';
 
 /** 一間房最多同時幾位在租租客（現有資料最多 2 位共同承租人）。 */
@@ -11,6 +12,7 @@ const MAX_TENANTS_PER_UNIT = 2;
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const date = (f: FormData, k: string) => { const v = str(f, k); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('日期格式不正確'); return v || null; };
+const NO_COL = '加價欄位尚未建立，請先在 Supabase SQL Editor 執行 14_cotenant_fee.sql';
 const int = (f: FormData, k: string) => { const v = str(f, k).replace(/,/g, ''); if (v === '') return null; const n = Number(v); if (!Number.isInteger(n) || n < 0) throw new Error('金額必須是整數'); return n; };
 const phone = (f: FormData) => { const v = str(f, 'phone_last4').normalize('NFKC'); if (v && !/^\d{4}$/.test(v)) throw new Error('手機後四碼必須是 4 位數字'); return v || null; };
 /** 可預期的錯誤：回到房間頁顯示紅字訊息，而不是錯誤頁。 */
@@ -71,6 +73,33 @@ export async function clearFormerTenant(form: FormData) {
   done(unitId);
 }
 
+const feeOf = (form: FormData, unitId: string): number => {
+  const v = str(form, 'cotenant_fee').replace(/,/g, '');
+  if (!/^\d{0,6}$/.test(v)) fail(unitId, '加價金額必須是整數');
+  return Number(v || 0);
+};
+
+/** 加價「從本月開始」：當月帳單還沒繳才改，改完回房間頁顯示新的金額。 */
+async function applyThisMonth(actor: string, unitId: string) {
+  const r = await applyFeeToCurrentBill(await createClient(), unitId);
+  if (!r) fail(unitId, '加價已儲存，但本月帳單已在核對或已繳清，沒有更改；下個月帳單起會計入');
+  await audit(createAdminClient(), actor, 'bill.cotenant_fee', r!.id, r!.before, r!.after);
+}
+
+/** 修改共同承租人每月加價。 */
+export async function updateCotenantFee(form: FormData) {
+  const me = await requireAdmin();
+  const unitId = str(form, 'unit_id');
+  const fee = feeOf(form, unitId);
+  const db = await createClient();
+  const { data: before } = await db.from('units').select('cotenant_fee').eq('id', unitId).maybeSingle();
+  const { error } = await db.from('units').update({ cotenant_fee: fee }).eq('id', unitId);
+  if (error) fail(unitId, NO_COL);
+  await audit(createAdminClient(), me.id, 'unit.cotenant_fee', unitId, before, { cotenant_fee: fee });
+  if (str(form, 'fee_from') === 'this') await applyThisMonth(me.id, unitId);
+  done(unitId);
+}
+
 /** 新增租客（新入住或共同承租人）。房間若沒有在租的人，此人自動成為主要聯絡人。 */
 export async function addTenant(form: FormData) {
   const me = await requireAdmin();
@@ -83,6 +112,11 @@ export async function addTenant(form: FormData) {
   }
   if (active?.some((t) => t.name === name)) fail(unitId, `這間房已經有 ${name}，不用重複新增`);
   if (active?.length && form.get('confirm_cotenant') !== 'on') fail(unitId, '這間房已有租客，請勾選確認是加入共同承租人');
+  const fee = feeOf(form, unitId);
+  if (active?.length) {
+    const { error: fErr } = await db.from('units').update({ cotenant_fee: fee }).eq('id', unitId);
+    if (fErr) fail(unitId, NO_COL);
+  }
   const row = {
     unit_id: unitId, name, phone_last4: phone(form), has_subsidy: form.get('has_subsidy') === 'on',
     is_primary_contact: !active?.length, is_active: true,
@@ -90,7 +124,8 @@ export async function addTenant(form: FormData) {
   const { data, error } = await db.from('tenants').insert(row).select('id').single();
   if (error) throw new Error(error.message);
   await db.from('units').update({ status: 'occupied' }).eq('id', unitId);
-  await audit(createAdminClient(), me.id, 'tenant.create', data.id, null, row);
+  await audit(createAdminClient(), me.id, 'tenant.create', data.id, null, active?.length ? { ...row, cotenant_fee: fee } : row);
+  if (active?.length && str(form, 'fee_from') === 'this') await applyThisMonth(me.id, unitId);
   done(unitId);
 }
 

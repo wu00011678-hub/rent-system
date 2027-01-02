@@ -50,7 +50,8 @@ export interface SettlementBill { period: string; rent: number; total: number; p
 
 export interface MoveOutInput {
   moveOutDate: string;
-  rent: number;                     // 月租
+  rent: number;                     // 合約月租
+  cotenantFee?: number;             // 共同承租人加價（按日租金計入；違約扣款不計）
   deposit: number;                  // 押金
   isShop?: boolean;
   /** 已登錄的最後電表度數（上期）。null＝沒有資料，電費要人工處理。 */
@@ -87,7 +88,8 @@ const nextPeriod = (p: string) => { const y = Number(p.slice(0, 4)), m = Number(
 export function settleMoveOut(i: MoveOutInput): MoveOutResult {
   const period = i.moveOutDate.slice(0, 7), dim = daysInMonth(i.moveOutDate), days = day(i.moveOutDate);
   const warnings: string[] = [];
-  const rentDue = days === dim ? i.rent : proratedRent(i.rent, days, dim);
+  const monthly = i.rent + (i.cotenantFee ?? 0);
+  const rentDue = days === dim ? monthly : proratedRent(monthly, days, dim);
 
   const month = i.bills.find((b) => b.period === period);
   const monthOther = month ? month.total - month.rent : 0;
@@ -117,7 +119,7 @@ export function settleMoveOut(i: MoveOutInput): MoveOutResult {
   const other = i.otherDeduction ?? 0;
 
   const lines: MoveOutLine[] = [{ label: '押金', amount: i.deposit }];
-  const rentLabel = `${Number(period.slice(5))} 月租金（住 ${days} 天，${i.rent.toLocaleString('zh-TW')} × ${days} ÷ ${dim}）`;
+  const rentLabel = `${Number(period.slice(5))} 月租金（住 ${days} 天，${monthly.toLocaleString('zh-TW')} × ${days} ÷ ${dim}）`;
   lines.push({ label: rentLabel, amount: -rentDue });
   if (monthOther) lines.push({ label: `${Number(period.slice(5))} 月帳單其他項目（上月電費、前期結轉等）`, amount: -monthOther });
   if (monthPaid) lines.push({ label: `${Number(period.slice(5))} 月已繳`, amount: monthPaid });

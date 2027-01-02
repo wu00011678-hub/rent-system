@@ -47,6 +47,7 @@ export interface ContractTerms {
   isShop: boolean;                // 第二十二條：居住／營業
   start: string; end: string;     // 本次租期
   rent: number;
+  cotenantFee?: number;           // 共同承租人每月加價
   dueDay: number;
   deposit: number | null; depositPaidBy: string | null; // 第九條：押金與交付日（沿用原約時為原約開始日）
   handover: string[];             // 點交物品（HANDOVER_ITEMS 的 name）
@@ -77,7 +78,7 @@ export function contractBody(t: ContractTerms): string {
     `第二條：租賃期限，經甲乙雙方洽訂為${len.years}年${len.months}個月。`,
     `租期：自${rocLong(t.start)}至${rocLong(t.end)}止。`,
     '## 租金部分',
-    `第三條：租金（不含稅金）每個月新臺幣${money(t.rent)}元整。`,
+    `第三條：租金（不含稅金）每個月新臺幣${money(t.rent + (t.cotenantFee ?? 0))}元整${t.cotenantFee ? `（含共同承租人加價${money(t.cotenantFee)}元）` : ''}。`,
     '第四條：水費、第四台、網路及公共用電等內含。',
     `第五條：租金應於每月${t.dueDay}日以前，匯入甲方指定帳戶。`,
     '第六條：租約期滿，甲方不同意出租，乙方如果不交還房屋，乙方每月必須以兩倍租金，支付給甲方，至遷讓完成之日止，乙方及連帶保證人丙方，絕無異議。',

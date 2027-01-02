@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { unitCotenantFee } from '@/lib/cotenant';
 import { verifyLineSignature } from '@/lib/line/signature';
 import { reply } from '@/lib/line/client';
 import { BIND_FAIL_MESSAGE, isLocked, matchTenant, parseBinding } from '@/core/binding';
@@ -85,10 +86,11 @@ async function handle(ev: LineEvent) {
     if (/合約|租約|到期/.test(text)) {
       const { data: lease } = await db.from('leases').select('start_date, end_date, rent, renewal_status').eq('unit_id', me.unit_id).eq('status', 'active')
         .order('end_date', { ascending: false }).limit(1).maybeSingle();
+      const fee = await unitCotenantFee(db, me.unit_id);
       const roc = (d: string | null) => (d ? `${Number(d.slice(0, 4)) - 1911}/${d.slice(5, 7)}/${d.slice(8, 10)}` : '—');
       const days = lease?.end_date ? Math.round((Date.parse(lease.end_date) - Date.parse(taipeiToday())) / 86_400_000) : null;
       await reply(ev.replyToken, [{ type: 'text', text: lease
-        ? `【${label(me)}】我的合約\n租期：${roc(lease.start_date)}～${roc(lease.end_date)}${days != null && days >= 0 ? `（剩 ${days} 天）` : ''}\n月租金：${lease.rent.toLocaleString('zh-TW')} 元\n如需續約或退租，請聯絡管理員。`
+        ? `【${label(me)}】我的合約\n租期：${roc(lease.start_date)}～${roc(lease.end_date)}${days != null && days >= 0 ? `（剩 ${days} 天）` : ''}\n月租金：${(lease.rent + fee).toLocaleString('zh-TW')} 元${fee ? `（含共同承租人加價 ${fee.toLocaleString('zh-TW')} 元）` : ''}\n如需續約或退租，請聯絡管理員。`
         : `【${label(me)}】查不到有效合約，請聯絡管理員。` }]);
       return;
     }

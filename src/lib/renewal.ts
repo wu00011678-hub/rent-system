@@ -1,4 +1,5 @@
 import 'server-only';
+import { unitCotenantFee } from '@/lib/cotenant';
 import { createHash, randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { taipeiToday } from '@/core/dates';
@@ -146,10 +147,12 @@ export async function finalizeRenewal(db: SupabaseClient, renewalId: string): Pr
   const place = unit ? `${(unit.buildings as unknown as { name: string }).name} ${unit.room_no}` : '';
   const link = contractUrl(r.access_token);
   const period = `${r.start_date.replaceAll('-', '/')}～${r.end_date.replaceAll('-', '/')}`;
-  const tenantText = `【${place}】續約完成 ✅\n各方都已簽名。\n租期：${period}\n月租金：${r.rent.toLocaleString('zh-TW')} 元\n\n續約書 PDF（請下載保存）：\n${link}`;
+  const fee = await unitCotenantFee(db, r.unit_id);
+  const rentText = `${(r.rent + fee).toLocaleString('zh-TW')} 元${fee ? `（含共同承租人加價 ${fee.toLocaleString('zh-TW')} 元）` : ''}`;
+  const tenantText = `【${place}】續約完成 ✅\n各方都已簽名。\n租期：${period}\n月租金：${rentText}\n\n續約書 PDF（請下載保存）：\n${link}`;
   const { data: tenants } = await db.from('tenants').select('line_user_id, line_status').in('id', signers.map((s) => s.tenant_id));
   for (const t of tenants ?? []) if (t.line_user_id && t.line_status !== 'blocked') await pushText(t.line_user_id, tenantText);
-  for (const a of await boundAdmins(db)) await pushText(a.line_user_id, `【續約完成】${place}\n${signers.map((s) => s.name).join('、')} 已簽名。\n租期：${period}，月租 ${r.rent.toLocaleString('zh-TW')} 元\n\nPDF：${link}`);
+  for (const a of await boundAdmins(db)) await pushText(a.line_user_id, `【續約完成】${place}\n${signers.map((s) => s.name).join('、')} 已簽名。\n租期：${period}，月租 ${rentText}\n\nPDF：${link}`);
   return true;
 }
 
