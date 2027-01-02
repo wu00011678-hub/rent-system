@@ -151,6 +151,42 @@ export async function sendDailyDigest(db: SupabaseClient, dry = false) {
   return { sent, ...counts, ...digest };
 }
 
+export interface ProofNotice {
+  billId: string; place: string; tenant: string; period: string; amount: number; paidOn: string; last5?: string;
+  /** 上傳當下還欠的金額；金額還沒算出來（未上傳電表）時為 null。 */
+  owed: number | null;
+}
+
+export function proofText(p: ProofNotice): string {
+  const money = (n: number) => `${n.toLocaleString('zh-TW')} 元`;
+  const diff = p.owed === null ? 0 : p.amount - p.owed;
+  return [
+    `【匯款證明】${p.place} ${p.tenant}`,
+    `${Number(p.period.slice(5, 7))} 月租金，匯款 ${money(p.amount)}`,
+    ...(diff ? [`⚠ 應繳 ${money(p.owed!)}，${diff < 0 ? '少' : '多'} ${money(Math.abs(diff))}`] : []),
+    `匯款日期：${Number(p.paidOn.slice(5, 7))}/${Number(p.paidOn.slice(8, 10))}${p.last5 ? `（後五碼 ${p.last5}）` : ''}`,
+    '', `核對：${siteUrl()}/payments`,
+  ].join('\n');
+}
+
+/**
+ * 租客上傳匯款證明：立即推播給所有已綁定的管理員（Carl 2027-01-02 決定；電表仍只列入每晚摘要）。
+ * 同一張帳單同一天只通知一次，租客重傳不重複佔額度。失敗只記錄，不影響租客上傳。
+ */
+export async function notifyPaymentProof(db: SupabaseClient, p: ProofNotice) {
+  const today = taipeiToday(), text = proofText(p);
+  for (const a of await boundAdmins(db)) {
+    try {
+      const { error: dup } = await db.from('notifications_log')
+        .insert({ kind: 'admin_payment', target: a.id, bill_id: p.billId, scheduled_for: today, priority: 'P1', status: 'pending' });
+      if (dup) continue; // 今天已通知過這張帳單
+      const r = await push(a.line_user_id, [{ type: 'text', text }]).catch((e) => ({ ok: false, error: String(e) }));
+      await db.from('notifications_log').update({ status: r.ok ? 'sent' : 'failed', sent_at: r.ok ? new Date().toISOString() : null, error: r.error?.slice(0, 500) ?? null, attempts: 1 })
+        .eq('kind', 'admin_payment').eq('target', a.id).eq('bill_id', p.billId).eq('scheduled_for', today);
+    } catch (e) { console.error('payment proof push failed', e); }
+  }
+}
+
 /** 緊急報修：立即推播給所有已綁定的管理員。失敗只記錄，不影響租客送出。 */
 export async function notifyUrgentRepair(db: SupabaseClient, info: { place: string; tenant: string; category: string; description: string }) {
   const admins = await boundAdmins(db);
