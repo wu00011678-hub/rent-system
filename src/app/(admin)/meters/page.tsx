@@ -1,6 +1,5 @@
 import { getSetting } from '@/lib/tenant-context';
 import { dayOfMonth, taipeiToday } from '@/core/dates';
-import { SubmitButton } from '@/app/SubmitButton';
 import { compareRoom, getBuildings, getUnits } from '@/lib/data';
 import { currentPeriod, isPeriod, rocPeriod } from '@/lib/format';
 import { latestByUnit, unpaidBlanks, type UnpaidBlank } from '@/lib/meter';
@@ -8,6 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { DeferBadge } from '../DeferForm';
 import { PeriodPicker } from '../PeriodPicker';
+import { LockListButtons, LockListForm, LockListInput } from '../LockForm';
 import { setReadings } from './actions';
 
 function prevPeriod(p: string) {
@@ -61,20 +61,22 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
       <p className="rounded-xl bg-white p-3 text-sm text-slate-600">
         「上期度數」是計算 {rocPeriod(period)}電費的起點，應該是 {rocPeriod(last)}的電表度數。
         {missingPrev > 0 && <b className="text-orange-700"> 目前有 {missingPrev} 間房沒有{rocPeriod(last)}的度數，請在下面填入後按「儲存這一棟」。</b>}
-        {' '}直接修改框裡的數字即可更正；空白的房間不會變動。
+        {' '}灰色的度數已鎖住，要更正請先按「更改」；空白的房間可以直接填。
         {' '}<b className="text-red-700">紅色</b>＝度數空白，而且那個月的租金還沒收到。
       </p>
       {buildings.map((b) => {
         const rows = units.filter((u) => u.building_id === b.id && u.type === 'room').sort((x, y) => compareRoom(x.room_no, y.room_no));
         if (!rows.length) return null;
         const unpaidCount = rows.filter((u) => unpaid.has(u.id)).length;
+        const filled = rows.filter((u) => prevMap.get(u.id)?.period === last).length;
+        const buttons = <LockListButtons hasSaved={filled > 0} hasBlank={filled < rows.length} saveLabel="儲存這一棟" />;
         return (
-          <form key={b.id} action={setReadings} className="rounded-2xl bg-white p-3 shadow-sm">
+          <LockListForm key={`${period}-${b.id}`} action={setReadings} className="rounded-2xl bg-white p-3 shadow-sm">
             <input type="hidden" name="period" value={last} /><input type="hidden" name="back" value={back} />
             <div className="mb-2 flex items-center justify-between gap-2 px-1">
               <h2 className="text-lg font-bold text-navy-800">{b.name}
                 {unpaidCount > 0 && <span className="ml-2 text-sm text-red-700">空白未繳 {unpaidCount} 間</span>}</h2>
-              <SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">儲存這一棟</SubmitButton>
+              {buttons}
             </div>
             <ul className="divide-y divide-slate-100">
               {rows.map((u) => {
@@ -100,14 +102,14 @@ export default async function MetersPage({ searchParams }: { searchParams: Promi
                     </div>
                     <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">上期度數（{rocPeriod(last)}）</span>
                       <input type="hidden" name={`o_${u.id}`} value={current} />
-                      <input name={`r_${u.id}`} inputMode="decimal" defaultValue={current} placeholder="填入度數"
+                      <LockListInput name={`r_${u.id}`} inputMode="decimal" defaultValue={current} placeholder="填入度數"
                         className={`w-32 rounded-lg border p-2 text-center ${stale ? 'border-orange-400 bg-orange-50' : 'border-slate-300'}`} /></label>
                   </li>
                 );
               })}
             </ul>
-            <div className="mt-2 flex justify-end"><SubmitButton className="rounded-lg bg-navy-700 px-4 py-2 text-white">儲存這一棟</SubmitButton></div>
-          </form>
+            <div className="mt-2 flex justify-end">{buttons}</div>
+          </LockListForm>
         );
       })}
     </div>
