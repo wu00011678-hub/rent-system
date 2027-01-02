@@ -10,9 +10,9 @@ describe('續約日期', () => {
     expect(addYearsMinusOneDay('2026-03-10', 1)).toBe('2027-03-09');
     expect(addYearsMinusOneDay('2028-02-29', 1)).toBe('2029-02-28');
   });
-  it('預設期間：原約到期隔天起一年；原約已過期則從今天起', () => {
+  it('預設期間：原約到期隔天起一年；原約已過期也接在到期隔天', () => {
     expect(defaultRenewalPeriod('2026-12-31', '2026-12-15')).toEqual({ start: '2027-01-01', end: '2027-12-31' });
-    expect(defaultRenewalPeriod('2026-11-30', '2026-12-15')).toEqual({ start: '2026-12-15', end: '2027-12-14' });
+    expect(defaultRenewalPeriod('2026-11-30', '2026-12-15')).toEqual({ start: '2026-12-01', end: '2027-11-30' });
     expect(defaultRenewalPeriod(null, '2026-12-15').start).toBe('2026-12-15');
   });
   it('民國日期', () => expect(rocLong('2026-01-05')).toBe('民國115年1月5日'));

@@ -8,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { push } from '@/lib/line/client';
 import { taipeiToday } from '@/core/dates';
 import { moveInBill, moveOutText, pickReading, settleMoveOut } from '@/core/tenancy';
+import { linkLeaseTenants } from '@/lib/lease-tenants';
 import { readingByPeriod } from '@/lib/meter';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -59,6 +60,7 @@ export async function moveIn(form: FormData) {
   const tenantRow = { unit_id: unitId, name, phone_last4: phone || null, has_subsidy: form.get('has_subsidy') === 'on', is_primary_contact: true, is_active: true };
   const tenant = await db.from('tenants').insert(tenantRow).select('id').single();
   if (tenant.error) throw new Error(tenant.error.message);
+  await linkLeaseTenants(db, [lease.data.id], [tenant.data.id]);
 
   if (reading != null) {
     const r = await db.from('meter_readings').insert({ unit_id: unitId, period: bill.period, meter_type: 'electric', reading, confirmed: true });

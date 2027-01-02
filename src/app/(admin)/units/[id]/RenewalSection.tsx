@@ -89,7 +89,14 @@ export async function RenewalSection(p: Props) {
           )}
           <form action={createRenewal} className="mt-3 grid gap-3 md:grid-cols-3">
             <input type="hidden" name="unit_id" value={p.unitId} />
-            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約開始日</span><input type="date" name="start_date" defaultValue={def.start} required className={input} /></label>
+            {p.currentEnd ? (
+              <div className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約開始日（自動接上一份合約）</span>
+                <input type="hidden" name="start_date" value={def.start} />
+                <span className="rounded-lg bg-slate-100 p-3">{rocDate(def.start)}</span>
+                <span className="text-xs text-slate-500">目前合約 {rocDate(p.currentEnd)} 到期，隔天開始，中間不會斷。要改請先更正上方「目前合約」的到期日。</span></div>
+            ) : (
+              <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約開始日</span><input type="date" name="start_date" defaultValue={def.start} required className={input} /></label>
+            )}
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約到期日</span><input type="date" name="end_date" defaultValue={def.end} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={p.currentRent || ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={p.currentDeposit ?? ''} className={input} /></label>
