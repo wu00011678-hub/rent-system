@@ -1,9 +1,9 @@
-import { SubmitButton } from '@/app/SubmitButton';
 import { requireAdmin } from '@/lib/auth';
 import { getBuildings } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { floorOf, type FloorBankAccount } from '@/lib/bank';
 import { updateBankAccount, updateBuildingAddress, updateFloorBankAccount } from '../actions';
+import { LockForm } from './LockForm';
 
 async function getFloorData() {
   const db = await createClient();
@@ -26,7 +26,7 @@ async function getFloorData() {
   return { accounts, floors, shops, ready: !e1 };
 }
 
-/** 棟別收款帳戶：每棟各自獨立，只有擁有者能修改（規格 4.10）。 */
+/** 棟別收款帳戶：每棟各自獨立，只有擁有者能修改（規格 4.10）。已儲存的資料會鎖住，按「更改」才能改。 */
 export default async function BuildingsPage() {
   const [me, buildings, fd] = await Promise.all([requireAdmin(), getBuildings(), getFloorData()]);
   const owner = me.role === 'owner';
@@ -45,7 +45,7 @@ export default async function BuildingsPage() {
         const otherFloors = bFloors.filter((f) => !fa?.floors.includes(f));
         return (
         <div key={b.id} className="flex flex-col gap-2">
-        <form action={updateBankAccount} className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm">
+        <LockForm action={updateBankAccount} owner={owner} saved={!!(b.bank_name || b.bank_code || b.bank_account || b.bank_account_holder)} saveLabel="儲存" confirmLabel="我已確認帳戶正確（新帳戶從下一則訊息開始生效）" buttonClassName="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white" className="flex flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-navy-800">{b.name}</h2>
             <span className="text-sm text-slate-500">綁定關鍵字：{b.address_keyword}</span>
@@ -59,18 +59,9 @@ export default async function BuildingsPage() {
             {field('bank_account_holder', '戶名', b.bank_account_holder)}
             {field('bank_account', '帳號（數字與連字號）', b.bank_account, { inputMode: 'numeric' })}
           </div>
-          {owner && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="confirm" value="yes" required className="size-5" />
-                我已確認帳戶正確（新帳戶從下一則訊息開始生效）
-              </label>
-              <SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">儲存</SubmitButton>
-            </div>
-          )}
-        </form>
+        </LockForm>
         {fd.ready && (b.name === '北成路' || fa) && (
-        <form action={updateFloorBankAccount} className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-sky-200 bg-white p-4 shadow-sm">
+        <LockForm action={updateFloorBankAccount} owner={owner} saved={!!fa} saveLabel="儲存分樓層帳戶" confirmLabel="我已確認樓層與帳戶正確（從下一則訊息開始生效）" buttonClassName="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white" className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-sky-200 bg-white p-4 shadow-sm">
           <div>
             <h3 className="font-bold text-navy-800">{b.name}・分樓層帳戶（選填）</h3>
             <p className="text-sm text-slate-500">勾選的樓層改匯入這個帳戶，其他樓層照舊用上面的帳戶。要取消：把樓層全部取消勾選後儲存。</p>
@@ -90,25 +81,15 @@ export default async function BuildingsPage() {
             {field('bank_account_holder', '戶名', fa?.bank_account_holder ?? null)}
             {field('bank_account', '帳號（數字與連字號）', fa?.bank_account ?? null, { inputMode: 'numeric' })}
           </div>
-          {owner && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="confirm" value="yes" required className="size-5" />
-                我已確認樓層與帳戶正確（從下一則訊息開始生效）
-              </label>
-              <SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">儲存分樓層帳戶</SubmitButton>
-            </div>
-          )}
-        </form>
+        </LockForm>
         )}
-        <form action={updateBuildingAddress} className="flex flex-wrap items-end gap-3 rounded-2xl bg-white p-4 shadow-sm">
+        <LockForm action={updateBuildingAddress} owner={owner} saved={!!b.address} saveLabel="儲存地址" buttonClassName="rounded-xl bg-navy-700 px-5 py-3 font-medium text-white" className="flex flex-wrap items-end gap-3 rounded-2xl bg-white p-4 shadow-sm">
           <input type="hidden" name="building_id" value={b.id} />
           <label className="flex min-w-64 flex-1 flex-col gap-1">
             <span className="text-sm text-slate-500">{b.name}・契約地址（線上續約契約第一條，例如：台南市北區北成路73號）</span>
             <input name="address" defaultValue={b.address ?? ''} disabled={!owner} className="rounded-lg border border-slate-300 p-3 disabled:bg-slate-50" />
           </label>
-          {owner && <SubmitButton className="rounded-xl bg-navy-700 px-5 py-3 font-medium text-white">儲存地址</SubmitButton>}
-        </form>
+        </LockForm>
         </div>
         );
       })}
