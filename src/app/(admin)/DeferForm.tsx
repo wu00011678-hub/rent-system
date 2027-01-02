@@ -1,6 +1,7 @@
 import { SubmitButton } from '@/app/SubmitButton';
 import { taipeiToday } from '@/core/dates';
 import { addDays, deferralState, MAX_DEFER_DAYS, monthDay } from '@/core/late';
+import { LockForm } from './LockForm';
 import { setDeferral } from './payments/actions';
 
 interface DeferBill { id: string; status: string; deferred_until?: string | null }
@@ -27,12 +28,11 @@ export function DeferForm({ bill, back }: { bill: DeferBill; back: string }) {
     <details className="text-sm">
       <summary className="cursor-pointer whitespace-nowrap py-1 text-brand-600 underline">{bill.deferred_until ? '改約定日期' : '設延後繳'}</summary>
       <div className="mt-1 flex flex-wrap items-end gap-2">
-        <form action={setDeferral} className="flex flex-wrap items-end gap-2">{hidden}
+        <LockForm action={setDeferral} saved={!!bill.deferred_until} saveLabel="儲存" buttonClassName="whitespace-nowrap rounded-lg bg-navy-700 px-3 py-2 text-white" className="flex flex-wrap items-end gap-2">{hidden}
           <label className="flex flex-col gap-1"><span className="text-xs text-slate-500">約定哪一天繳</span>
             <input type="date" name="date" required min={addDays(today, 1)} max={addDays(today, MAX_DEFER_DAYS)} defaultValue={bill.deferred_until ?? ''}
               className="rounded-lg border border-slate-300 p-2" /></label>
-          <SubmitButton className="whitespace-nowrap rounded-lg bg-navy-700 px-3 py-2 text-white">儲存</SubmitButton>
-        </form>
+        </LockForm>
         {bill.deferred_until && <form action={setDeferral}>{hidden}<input type="hidden" name="date" value="" />
           <SubmitButton className="whitespace-nowrap rounded-lg border border-slate-300 px-3 py-2">取消延後</SubmitButton></form>}
       </div>

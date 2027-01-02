@@ -3,7 +3,7 @@ import { getBuildings } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { floorOf, type FloorBankAccount } from '@/lib/bank';
 import { updateBankAccount, updateBuildingAddress, updateFloorBankAccount } from '../actions';
-import { LockForm } from './LockForm';
+import { LockForm } from '../LockForm';
 
 async function getFloorData() {
   const db = await createClient();

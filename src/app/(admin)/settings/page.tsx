@@ -4,6 +4,7 @@ import { getUnits } from '@/lib/data';
 import { createClient } from '@/lib/supabase/server';
 import { setInitialWaterReading, updateSetting } from '../actions';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { LockForm } from '../LockForm';
 import { addViewer, createAdminBindCode, removeViewer, renewViewerCode, sendDigestNow, unbindAdminLine } from './line-actions';
 
 const OK_TEXT: Record<string, string> = {
@@ -111,14 +112,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <ul className="flex flex-col gap-3">
           {LABELS.map(([key, label, placeholder]) => (
             <li key={key}>
-              <form action={updateSetting} className="flex flex-wrap items-end gap-2">
+              <LockForm action={updateSetting} owner={owner} saved={show(values.get(key)) !== ''} saveLabel="儲存" buttonClassName="rounded-lg bg-navy-700 px-4 py-3 text-white" className="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="key" value={key} />
                 <label className="flex flex-1 flex-col gap-1">
                   <span className="text-sm text-slate-500">{label}</span>
                   <input name="value" defaultValue={show(values.get(key))} placeholder={placeholder} disabled={!owner} className="rounded-lg border border-slate-300 p-3 disabled:bg-slate-50" />
                 </label>
-                {owner && <SubmitButton className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</SubmitButton>}
-              </form>
+              </LockForm>
             </li>
           ))}
         </ul>
@@ -131,14 +131,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <p className="mb-3 text-sm text-slate-500">
               {last ? `目前最新：${last.period} ${last.reading} 度` : '尚未輸入。上線時輸入一次，之後由租客每年 6、12 月上傳。'}
             </p>
-            <form action={setInitialWaterReading} className="flex flex-wrap items-end gap-2">
+            <LockForm action={setInitialWaterReading} saved={!!last} saveLabel="儲存" buttonClassName="rounded-lg bg-navy-700 px-4 py-3 text-white" className="flex flex-wrap items-end gap-2">
               <input type="hidden" name="unit_id" value={u.id} />
               <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">抄表月份</span>
-                <input name="period" type="month" required className="rounded-lg border border-slate-300 p-3" /></label>
+                <input name="period" type="month" required defaultValue={last?.period ?? ''} className="rounded-lg border border-slate-300 p-3" /></label>
               <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">度數</span>
-                <input name="reading" inputMode="decimal" required className="w-32 rounded-lg border border-slate-300 p-3" /></label>
-              <SubmitButton className="rounded-lg bg-navy-700 px-4 py-3 text-white">儲存</SubmitButton>
-            </form>
+                <input name="reading" inputMode="decimal" required defaultValue={last?.reading ?? ''} className="w-32 rounded-lg border border-slate-300 p-3" /></label>
+            </LockForm>
           </section>
         );
       })}

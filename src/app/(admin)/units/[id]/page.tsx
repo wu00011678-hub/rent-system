@@ -6,6 +6,7 @@ import type { LeaseRow, TenantRow } from '@/lib/data';
 import { money, rocDate } from '@/lib/format';
 import { setPhoneLast4, setPrimaryContact, unbindLine } from '../../actions';
 import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateCotenantFee, updateLease, updateTenant } from '../actions';
+import { LockForm } from '../../LockForm';
 import { RenewalSection } from './RenewalSection';
 import { MoveInForm } from './MoveInForm';
 import { MoveOutForm } from './MoveOutForm';
@@ -82,28 +83,25 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
               <div className="text-sm text-slate-500">
                 {t.is_primary_contact ? '主要聯絡人' : '共同承租人'}・{t.line_user_id ? (t.line_status === 'blocked' ? 'LINE 已封鎖' : 'LINE 已綁定') : '未綁定 LINE'}
               </div>
-              <form action={updateTenant} className="flex flex-wrap items-end gap-3">
+              <LockForm action={updateTenant} saved saveLabel="儲存" buttonClassName={btn} className="flex flex-wrap items-end gap-3">
                 <input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
                 <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span>
                   <input name="name" defaultValue={t.name} required className={input} /></label>
                 <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" defaultChecked={t.has_subsidy} className="size-5" />租屋補助</label>
                 <label className="flex items-center gap-2 py-3"><input type="checkbox" name="is_manager_resident" defaultChecked={t.is_manager_resident} className="size-5" />管理員住戶</label>
-                <SubmitButton className={btn}>儲存</SubmitButton>
-              </form>
+              </LockForm>
               {!t.is_primary_contact && (
-                <form action={updateCotenantFee} className="flex flex-wrap items-end gap-3 rounded-lg bg-orange-50 p-3">
+                <LockForm action={updateCotenantFee} saved={unit.cotenant_fee != null} saveLabel="儲存" buttonClassName={btn} className="flex flex-wrap items-end gap-3 rounded-lg bg-orange-50 p-3"
+                  after={current && <p className="w-full text-sm text-slate-600">每月租金：合約 {money(current.rent)}＋加價 {money(fee)}＝<b>{money(current.rent + fee)} 元</b></p>}>
                   <input type="hidden" name="unit_id" value={id} />
                   {feeFields(unit.cotenant_fee ?? 0)}
-                  <SubmitButton className={btn}>儲存</SubmitButton>
-                  {current && <p className="w-full text-sm text-slate-600">每月租金：合約 {money(current.rent)}＋加價 {money(fee)}＝<b>{money(current.rent + fee)} 元</b></p>}
-                </form>
+                </LockForm>
               )}
-              <form action={setPhoneLast4} className="flex items-end gap-3">
+              <LockForm action={setPhoneLast4} saved={!!t.phone_last4} saveLabel="儲存" buttonClassName={btn} className="flex items-end gap-3">
                 <input type="hidden" name="tenant_id" value={t.id} />
                 <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
                   <input name="phone_last4" defaultValue={t.phone_last4 ?? ''} inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
-                <SubmitButton className={btn}>儲存</SubmitButton>
-              </form>
+              </LockForm>
               <div className="flex flex-wrap gap-2">
                 {!t.is_primary_contact && (
                   <form action={setPrimaryContact}><input type="hidden" name="tenant_id" value={t.id} /><input type="hidden" name="unit_id" value={id} />
@@ -175,7 +173,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
       <section className={card}>
         <h2 className="mb-3 text-lg font-bold text-navy-800">合約</h2>
         {current ? (
-          <form action={updateLease} className="mb-4 grid gap-3 md:grid-cols-3">
+          <LockForm key={current.id} action={updateLease} saved saveLabel="儲存更正" buttonClassName={btn} buttonBoxClassName="md:col-span-3" className="mb-4 grid gap-3 md:grid-cols-3">
             <input type="hidden" name="lease_id" value={current.id} /><input type="hidden" name="unit_id" value={id} />
             <p className="text-sm text-slate-500 md:col-span-3">目前合約（打錯可在這裡更正）{fee > 0 && `。月租金請填不含共同承租人加價的金額，加價 ${money(fee)} 元會自動加上`}</p>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日</span><input type="date" name="start_date" defaultValue={current.start_date ?? ''} required className={input} /></label>
@@ -183,8 +181,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={current.rent} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={current.deposit ?? ''} className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">備註</span><input name="note" defaultValue={current.note ?? ''} className={input} /></label>
-            <div className="md:col-span-3"><SubmitButton className={btn}>儲存更正</SubmitButton></div>
-          </form>
+          </LockForm>
         ) : <p className="mb-4 text-slate-500">目前沒有有效合約。</p>}
         {upcoming && <p className="mb-4 rounded-lg bg-emerald-50 p-3 text-emerald-800">已簽好續約：{rocDate(upcoming.start_date)}～{rocDate(upcoming.end_date)}・月租 {money(upcoming.rent)} 元，開始日當天自動生效。</p>}
         <details className="rounded-lg bg-navy-50 p-3">
