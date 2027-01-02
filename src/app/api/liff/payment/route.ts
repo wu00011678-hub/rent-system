@@ -1,5 +1,7 @@
+import { after } from 'next/server';
 import { checkPaidOn, PAID_ON_MAX_DAYS } from '@/core/paid-on';
 import { addDays } from '@/core/late';
+import { notifyPaymentProof } from '@/lib/digest';
 import { tenantFromRequest } from '@/lib/tenant-context';
 
 export const maxDuration = 30;
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
   if (!hasPhoto && !text) return err('請上傳轉帳截圖，或貼上網銀轉帳文字');
   if (hasPhoto && (photo.size > 5 * 1024 * 1024 || !photo.type.startsWith('image/'))) return err('截圖須為 5MB 以內的圖片');
 
-  const { data: bill } = await db.from('bills').select('id, status, period').eq('id', billId).eq('unit_id', unit.id).maybeSingle();
+  const { data: bill } = await db.from('bills').select('id, status, period, total, paid_amount').eq('id', billId).eq('unit_id', unit.id).maybeSingle();
   if (!bill) return err('找不到帳單，請聯絡管理員');
   if (bill.status === 'paid') return err('這張帳單已經繳清，不用再上傳');
 
@@ -61,5 +63,10 @@ export async function POST(req: Request) {
   if (ins.error) return err('儲存失敗，請稍後再試', 500);
   await db.from('bills').update({ status: 'submitted' }).eq('id', bill.id).neq('status', 'paid');
   await db.from('audit_log').insert({ actor: null, action: 'payment.submitted', target: bill.id, after: { amount, paid_on: paidOn, by_tenant: tenant.id } });
+  // 回應租客之後才推播，租客不用等 LINE
+  after(() => notifyPaymentProof(db, {
+    billId: bill.id, place: `${unit.building.name} ${unit.room_no}`, tenant: tenant.name, period: bill.period, amount, paidOn, last5,
+    owed: bill.status === 'draft' ? null : bill.total - bill.paid_amount,
+  }).catch((e) => console.error('payment proof notify failed', e)));
   return Response.json({ ok: true, amount });
 }

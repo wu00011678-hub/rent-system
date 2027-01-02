@@ -51,7 +51,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {sp.err && <p className="rounded-lg bg-red-50 p-3 text-red-700">{sp.err}</p>}
       <section id="line" className="rounded-2xl bg-white p-4 shadow-sm">
         <h2 className="mb-1 text-lg font-bold text-navy-800">管理員 LINE 通知</h2>
-        <p className="mb-3 text-sm text-slate-500">每天晚上 8 點收到管理摘要（沒有事項時不發送）；租客回報緊急報修時立即通知。</p>
+        <p className="mb-3 text-sm text-slate-500">每天晚上 8 點收到管理摘要（沒有事項時不發送）；租客上傳匯款證明、回報緊急報修時立即通知。</p>
         {line?.line_user_id ? (
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-800">✓ 已綁定</span>
