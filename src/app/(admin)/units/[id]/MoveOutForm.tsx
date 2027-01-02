@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString('zh-TW');
 const num = (s: string) => { const n = Number(s.replace(/,/g, '')); return s.trim() !== '' && Number.isFinite(n) ? n : null; };
 
 export interface MoveOutProps {
-  unitId: string; isShop: boolean; today: string; rent: number; deposit: number; rate: number;
+  unitId: string; isShop: boolean; today: string; rent: number; cotenantFee: number; deposit: number; rate: number;
   bills: SettlementBill[]; readings: { period: string; reading: number }[]; tenantNames: string; hasLine: boolean;
 }
 
@@ -24,12 +24,12 @@ export function MoveOutForm(p: MoveOutProps) {
   const [unpaid, setUnpaid] = useState<string | null>(null);
   const last = date ? pickReading(p.readings, date.slice(0, 7)) : null;
   const r = date ? settleMoveOut({
-    moveOutDate: date, rent: p.rent, deposit: p.deposit, isShop: p.isShop, lastReading: last, finalReading: num(reading), rate: p.rate,
+    moveOutDate: date, rent: p.rent, cotenantFee: p.cotenantFee, deposit: p.deposit, isShop: p.isShop, lastReading: last, finalReading: num(reading), rate: p.rate,
     bills: p.bills, penaltyMonths: Number(penalty), otherDeduction: num(other) ?? 0, otherNote: note,
     monthPaidOverride: paid == null ? null : num(paid) ?? 0, unpaidBeforeOverride: unpaid == null ? null : num(unpaid) ?? 0,
   }) : null;
   // 系統原本算出的數字（換退租日時重新帶入）
-  const sys = date ? settleMoveOut({ moveOutDate: date, rent: p.rent, deposit: p.deposit, lastReading: null, finalReading: null, rate: p.rate, bills: p.bills, isShop: true }) : null;
+  const sys = date ? settleMoveOut({ moveOutDate: date, rent: p.rent, cotenantFee: p.cotenantFee, deposit: p.deposit, lastReading: null, finalReading: null, rate: p.rate, bills: p.bills, isShop: true }) : null;
   const mLabel = date ? `${Number(date.slice(5, 7))} 月` : '本月';
 
   return (

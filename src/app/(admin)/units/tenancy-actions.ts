@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { unitCotenantFee } from '@/lib/cotenant';
 import { redirect } from 'next/navigation';
 import { requireAdmin } from '@/lib/auth';
 import { audit } from '@/lib/audit';
@@ -118,8 +119,9 @@ export async function settleMoveOutAction(form: FormData) {
   ]);
   const rate = Number(rateRow?.value ?? 5);
   const lastReading = pickReading(history, date!.slice(0, 7));
+  const cotenantFee = await unitCotenantFee(db, unitId);
   const r = settleMoveOut({
-    moveOutDate: date!, rent: lease!.rent, deposit: lease!.deposit ?? 0, isShop, lastReading, finalReading, rate,
+    moveOutDate: date!, rent: lease!.rent, cotenantFee, deposit: lease!.deposit ?? 0, isShop, lastReading, finalReading, rate,
     bills: (bills ?? []) as { period: string; rent: number; total: number; paid_amount: number; status: string; carry_over: number }[],
     penaltyMonths, otherDeduction: other, otherNote, monthPaidOverride: monthPaidIn, unpaidBeforeOverride: unpaidIn,
   });
@@ -130,7 +132,7 @@ export async function settleMoveOutAction(form: FormData) {
 
   const mo = await db.from('move_outs').insert({
     unit_id: unitId, lease_id: lease!.id, move_out_date: date, deposit: lease!.deposit ?? 0, refund: r.refund,
-    final_reading: finalReading, detail: { ...r, rent: lease!.rent, rate, lastReading, penaltyMonths, otherNote }, tenant_names: names, created_by: me.id,
+    final_reading: finalReading, detail: { ...r, rent: lease!.rent, cotenantFee, rate, lastReading, penaltyMonths, otherNote }, tenant_names: names, created_by: me.id,
   }).select('id').single();
   if (mo.error) throw new Error(mo.error.message);
 

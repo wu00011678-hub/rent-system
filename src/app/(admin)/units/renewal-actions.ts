@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { unitCotenantFee } from '@/lib/cotenant';
 import { redirect } from 'next/navigation';
 import { randomUUID } from 'node:crypto';
 import { requireAdmin } from '@/lib/auth';
@@ -60,7 +61,7 @@ export async function createRenewal(form: FormData) {
   const sameDeposit = deposit == null || deposit === old!.deposit;
   const body = contractBody({
     landlordName: landlord, tenantNames: tenants!.map((t) => t.name), address: building!.address!, roomNo: unit!.room_no,
-    isShop: unit!.type === 'shop', start, end, rent, dueDay: Number(due?.value ?? 10),
+    isShop: unit!.type === 'shop', start, end, rent, cotenantFee: await unitCotenantFee(db, unitId), dueDay: Number(due?.value ?? 10),
     deposit: deposit ?? old!.deposit, depositPaidBy: sameDeposit ? old!.start_date : start,
     handover, sentOn: today, reviewUntil: bodyReview,
   });

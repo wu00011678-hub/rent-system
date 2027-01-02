@@ -8,6 +8,7 @@ import { taipeiToday } from '@/core/dates';
 import { addDays } from '@/core/late';
 import { prevPeriodOf } from '@/lib/meter';
 import type { Bill, Lease, Tenant } from '@/core/types';
+import { cotenantFeeDue } from '@/core/cotenant';
 import { activateUpcomingLeases } from '@/lib/renewal';
 import { BANK_COLS, bankForRoom, type FloorBankAccount } from '@/lib/bank';
 
@@ -41,8 +42,8 @@ export async function runDaily(dry: boolean) {
   const renewedUnits = new Set((upcoming ?? []).map((l) => l.unit_id)); // 已簽好續約：不再發到期提醒
 
   // ── 資料 ──
-  const units = must(await db.from('units').select(`id, building_id, room_no, type, base_rent, status, buildings(name, ${BANK_COLS})`), 'units') as unknown as
-    { id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; status: string; buildings: { name: string; bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null; floor_bank_accounts?: FloorBankAccount[] | null } }[];
+  const units = must(await db.from('units').select(`*, buildings(name, ${BANK_COLS})`), 'units') as unknown as
+    { id: string; building_id: string; room_no: string; type: 'room' | 'shop'; base_rent: number; cotenant_fee?: number; status: string; buildings: { name: string; bank_name: string | null; bank_code: string | null; bank_account: string | null; bank_account_holder: string | null; floor_bank_accounts?: FloorBankAccount[] | null } }[];
   const bankOf = new Map(units.map((u) => [u.id, bankForRoom(u.buildings, u.room_no)]));
   const tRows = must(await db.from('tenants').select('id, unit_id, name, phone_last4, line_user_id, line_status, is_primary_contact, is_active').eq('is_active', true), 'tenants') as
     { id: string; unit_id: string; name: string; phone_last4: string | null; line_user_id: string | null; line_status: 'active' | 'blocked'; is_primary_contact: boolean; is_active: boolean }[];
@@ -62,7 +63,7 @@ export async function runDaily(dry: boolean) {
     // 前期結轉：上月已核對（paid／partial）才自動帶入差額；其他情況由管理員手動調整。
     // 約好延後繳的短繳留在原月份分開收，不併入本月，避免同一筆錢算兩次。
     const carry = prev && (prev.status === 'paid' || (prev.status === 'partial' && !prev.deferred_until)) ? prev.total - prev.paid_amount : 0;
-    const rent = lease?.rent ?? u.base_rent;
+    const rent = (lease?.rent ?? u.base_rent) + cotenantFeeDue(u.cotenant_fee, tRows.filter((t) => t.unit_id === u.id).length);
     return { unit_id: u.id, period, rent, carry_over: carry, total: rent + carry, status: 'draft', due_date: `${period}-${String(settings.get('due_day') ?? 10).padStart(2, '0')}` };
   });
   let billsCreated = 0;

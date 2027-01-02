@@ -5,12 +5,13 @@ import { createClient } from '@/lib/supabase/server';
 import type { LeaseRow, TenantRow } from '@/lib/data';
 import { money, rocDate } from '@/lib/format';
 import { setPhoneLast4, setPrimaryContact, unbindLine } from '../../actions';
-import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateLease, updateTenant } from '../actions';
+import { addLease, addTenant, clearFormerTenant, moveOutTenant, updateCotenantFee, updateLease, updateTenant } from '../actions';
 import { RenewalSection } from './RenewalSection';
 import { MoveInForm } from './MoveInForm';
 import { MoveOutForm } from './MoveOutForm';
 import { readingByPeriod } from '@/lib/meter';
 import { taipeiToday } from '@/core/dates';
+import { cotenantFeeDue, defaultCotenantFee } from '@/core/cotenant';
 import type { MoveOutResult } from '@/core/tenancy';
 
 const input = 'rounded-lg border border-slate-300 p-3';
@@ -34,12 +35,28 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const upcoming = leases.find((l) => l.status === 'upcoming');
   const title = `${(unit.buildings as { name: string }).name} ${unit.room_no}`;
   const today = taipeiToday();
+  const fee = cotenantFeeDue(unit.cotenant_fee, active.length);
   const [{ data: sBills }, readings, { data: rateRow }, { data: moveOuts }] = await Promise.all([
     db.from('bills').select('period, rent, total, paid_amount, status, carry_over').eq('unit_id', id).neq('kind', 'final').lte('period', today.slice(0, 7)),
     current && active.length ? readingByPeriod(db, id) : Promise.resolve([]),
     db.from('settings').select('value').eq('key', 'electric_rate').maybeSingle(),
     db.from('move_outs').select('id, move_out_date, deposit, refund, tenant_names, detail').eq('unit_id', id).order('move_out_date', { ascending: false }),
   ]);
+
+  // 加價從幾月開始收：本月帳單還沒繳才可以選本月
+  const thisBill = (sBills ?? []).find((b) => b.period === today.slice(0, 7));
+  const month = Number(today.slice(5, 7)), next = (month % 12) + 1;
+  const feeFields = (value: number) => (
+    <>
+      <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">每月加價金額（元）</span>
+        <input name="cotenant_fee" inputMode="numeric" pattern="[0-9,]*" defaultValue={value} required className={`${input} w-36`} /></label>
+      <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">從幾月開始收</span>
+        <select name="fee_from" defaultValue="next" className={input}>
+          <option value="next">{thisBill ? `${next} 月帳單起` : '下一張帳單起'}</option>
+          {thisBill && ['draft', 'issued'].includes(thisBill.status) && <option value="this">{month} 月帳單起（本月還沒繳）</option>}
+        </select></label>
+    </>
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -73,6 +90,14 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
                 <label className="flex items-center gap-2 py-3"><input type="checkbox" name="is_manager_resident" defaultChecked={t.is_manager_resident} className="size-5" />管理員住戶</label>
                 <SubmitButton className={btn}>儲存</SubmitButton>
               </form>
+              {!t.is_primary_contact && (
+                <form action={updateCotenantFee} className="flex flex-wrap items-end gap-3 rounded-lg bg-orange-50 p-3">
+                  <input type="hidden" name="unit_id" value={id} />
+                  {feeFields(unit.cotenant_fee ?? 0)}
+                  <SubmitButton className={btn}>儲存</SubmitButton>
+                  {current && <p className="w-full text-sm text-slate-600">每月租金：合約 {money(current.rent)}＋加價 {money(fee)}＝<b>{money(current.rent + fee)} 元</b></p>}
+                </form>
+              )}
               <form action={setPhoneLast4} className="flex items-end gap-3">
                 <input type="hidden" name="tenant_id" value={t.id} />
                 <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
@@ -119,7 +144,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
           <details>
             <summary className="cursor-pointer text-lg font-bold text-red-700">退租結算（押金）</summary>
             <p className="my-3 text-sm text-slate-500">退租月份按住的天數計租，退租當天的度數算電費，和其他扣款一起從押金扣除，算出當場應退的押金。</p>
-            <MoveOutForm unitId={id} isShop={unit.type === 'shop'} today={today} rent={current.rent} deposit={current.deposit ?? 0}
+            <MoveOutForm unitId={id} isShop={unit.type === 'shop'} today={today} rent={current.rent} cotenantFee={fee} deposit={current.deposit ?? 0}
               rate={Number(rateRow?.value ?? 5)} bills={sBills ?? []} readings={readings}
               tenantNames={active.map((t) => t.name).join('、')} hasLine={active.some((t) => t.is_primary_contact && !!t.line_user_id)} />
           </details>
@@ -136,6 +161,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">姓名</span><input name="name" required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">手機後四碼</span>
               <input name="phone_last4" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={`${input} w-28 text-center tracking-widest`} /></label>
+            {feeFields(defaultCotenantFee((unit.buildings as { name: string }).name, unit.type === 'shop'))}
             <label className="flex items-center gap-2 py-3"><input type="checkbox" name="has_subsidy" className="size-5" />租屋補助</label>
             {active.length > 0 && <label className="flex items-center gap-2 py-3"><input type="checkbox" name="confirm_cotenant" required className="size-5" />確認是和 {active[0]!.name} 同住的共同承租人</label>}
             <SubmitButton className="rounded-xl bg-brand-500 px-5 py-3 font-bold text-white">新增</SubmitButton>
@@ -151,7 +177,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         {current ? (
           <form action={updateLease} className="mb-4 grid gap-3 md:grid-cols-3">
             <input type="hidden" name="lease_id" value={current.id} /><input type="hidden" name="unit_id" value={id} />
-            <p className="text-sm text-slate-500 md:col-span-3">目前合約（打錯可在這裡更正）</p>
+            <p className="text-sm text-slate-500 md:col-span-3">目前合約（打錯可在這裡更正）{fee > 0 && `。月租金請填不含共同承租人加價的金額，加價 ${money(fee)} 元會自動加上`}</p>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">開始日</span><input type="date" name="start_date" defaultValue={current.start_date ?? ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">到期日</span><input type="date" name="end_date" defaultValue={current.end_date ?? ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={current.rent} required className={input} /></label>
@@ -187,7 +213,7 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
       </section>
 
       <RenewalSection unitId={id} hasLease={!!current} hasUpcoming={!!upcoming} currentEnd={current?.end_date ?? null}
-        currentRent={current?.rent ?? unit.base_rent} currentDeposit={current?.deposit ?? null} tenants={active} />
+        currentRent={current?.rent ?? unit.base_rent} currentDeposit={current?.deposit ?? null} cotenantFee={fee} tenants={active} />
 
       {/* 退租結算紀錄 */}
       {(moveOuts ?? []).length > 0 && (

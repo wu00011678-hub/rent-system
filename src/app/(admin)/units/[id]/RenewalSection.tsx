@@ -15,7 +15,7 @@ const small = 'rounded-lg border border-slate-300 px-3 py-2 text-sm';
 
 interface Props {
   unitId: string; hasLease: boolean; hasUpcoming: boolean; currentEnd: string | null;
-  currentRent: number; currentDeposit: number | null; tenants: TenantRow[];
+  currentRent: number; currentDeposit: number | null; cotenantFee: number; tenants: TenantRow[];
 }
 
 /** 房間頁「線上續約」：建立並簽名送出、追蹤誰簽了、下載已簽 PDF。 */
@@ -91,7 +91,7 @@ export async function RenewalSection(p: Props) {
             <input type="hidden" name="unit_id" value={p.unitId} />
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約開始日</span><input type="date" name="start_date" defaultValue={def.start} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">續約到期日</span><input type="date" name="end_date" defaultValue={def.end} required className={input} /></label>
-            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金</span><input name="rent" inputMode="numeric" defaultValue={p.currentRent || ''} required className={input} /></label>
+            <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">月租金{p.cotenantFee > 0 && `（不含加價 ${money(p.cotenantFee)}，合約上會自動加總）`}</span><input name="rent" inputMode="numeric" defaultValue={p.currentRent || ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">押金</span><input name="deposit" inputMode="numeric" defaultValue={p.currentDeposit ?? ''} className={input} /></label>
             <label className="flex flex-col gap-1 md:col-span-2"><span className="text-sm text-slate-500">出租人（甲方）姓名</span><input name="landlord_name" defaultValue={last?.landlord_name ?? ''} required className={input} /></label>
             <label className="flex flex-col gap-1"><span className="text-sm text-slate-500">甲方身分證號碼</span><input name="landlord_id" defaultValue={last?.landlord_info?.id_number ?? ''} required className={input} /></label>
